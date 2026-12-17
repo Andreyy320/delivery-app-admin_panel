@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'admin_products_screen.dart';
 import 'api.dart';
@@ -167,6 +169,258 @@ class _AdminShopsScreenState extends State<AdminShopsScreen> {
     );
   }
 
+  // ---------- ДОСТУП ВЛАДЕЛЬЦА БРЕНДА ----------
+  String _randomPassword() {
+    const chars = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    final rnd = Random.secure();
+    return List.generate(10, (_) => chars[rnd.nextInt(chars.length)]).join();
+  }
+
+  Future<void> _copyText(String text) async {
+    await Clipboard.setData(ClipboardData(text: text));
+    _snack('Скопировано');
+  }
+
+  Widget _copyRow(String label, String value) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
+      decoration: BoxDecoration(
+        color: _bg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _line),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: const TextStyle(fontSize: 12, color: _muted)),
+                const SizedBox(height: 2),
+                SelectableText(
+                  value,
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w700, color: _ink),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.copy_rounded, color: _muted, size: 20),
+            onPressed: () => _copyText(value),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showOwnerAccessDialog(Map<String, dynamic> shop) async {
+    final brandId = shop['brand_id'];
+    String currentLogin = '';
+    String brandName = (shop['name'] ?? '').toString();
+    try {
+      final r = await http
+          .get(Uri.parse('${Api.baseUrl}/api/admin/brands'), headers: Api.headers)
+          .timeout(const Duration(seconds: 15));
+      if (r.statusCode == 200) {
+        final list = (jsonDecode(r.body)['brands'] as List? ?? []);
+        for (final b in list) {
+          if (b is Map && b['id'] == brandId) {
+            currentLogin = (b['login'] ?? '').toString();
+            brandName = (b['name'] ?? brandName).toString();
+          }
+        }
+      }
+    } catch (_) {}
+    if (!mounted) return;
+
+    final loginC = TextEditingController(text: currentLogin);
+    final passC = TextEditingController(text: _randomPassword());
+    bool saving = false;
+    String? err;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (dctx) => StatefulBuilder(
+        builder: (dctx, setD) {
+          Future<void> submit() async {
+            final login = loginC.text.trim();
+            final pass = passC.text.trim();
+            if (currentLogin.isEmpty && login.isEmpty) {
+              setD(() => err = 'У владельца ещё нет логина, введите его');
+              return;
+            }
+            if (login.isNotEmpty &&
+                (login.length < 3 || login.contains(RegExp(r'\s')))) {
+              setD(() => err = 'Логин: от 3 символов, без пробелов');
+              return;
+            }
+            if (pass.length < 8) {
+              setD(() => err = 'Пароль: минимум 8 символов');
+              return;
+            }
+            setD(() {
+              saving = true;
+              err = null;
+            });
+            try {
+              final r = await http
+                  .post(
+                  Uri.parse('${Api.baseUrl}/api/admin/brands/$brandId/credentials'),
+                  headers: Api.headers,
+                  body: jsonEncode({
+                    'password': pass,
+                    if (login.isNotEmpty && login != currentLogin) 'login': login,
+                  }))
+                  .timeout(const Duration(seconds: 15));
+              if (r.statusCode != 200) throw Exception(_errText(r));
+              if (dctx.mounted) Navigator.pop(dctx);
+              _showOwnerAccessIssued(
+                  brandName, login.isNotEmpty ? login : currentLogin, pass);
+            } catch (e) {
+              if (dctx.mounted) {
+                setD(() {
+                  saving = false;
+                  err = e.toString().replaceFirst('Exception: ', '');
+                });
+              }
+            }
+          }
+
+          return AlertDialog(
+            backgroundColor: Colors.white,
+            surfaceTintColor: Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+            title: const Text('Доступ владельца',
+                style: TextStyle(fontWeight: FontWeight.w800, color: _ink)),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(brandName,
+                      style: const TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.w700, color: _ink)),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: loginC,
+                    enabled: !saving,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    onChanged: (_) {
+                      if (err != null) setD(() => err = null);
+                    },
+                    decoration: _fieldDecoration('Логин владельца'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: passC,
+                    enabled: !saving,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    onChanged: (_) {
+                      if (err != null) setD(() => err = null);
+                    },
+                    decoration: _fieldDecoration('Новый пароль'),
+                  ),
+                  TextButton.icon(
+                    onPressed:
+                    saving ? null : () => setD(() => passC.text = _randomPassword()),
+                    icon: const Icon(Icons.autorenew_rounded, size: 18, color: _ink),
+                    label: const Text('Сгенерировать пароль',
+                        style: TextStyle(color: _ink, fontWeight: FontWeight.w600)),
+                  ),
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 180),
+                    child: err == null
+                        ? const SizedBox(width: double.infinity)
+                        : Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(err!,
+                          style: const TextStyle(
+                              fontSize: 13, color: _red, height: 1.3)),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Старый пароль перестанет работать, а владелец выйдет из приложения. '
+                        'После сохранения пароль не показывается, передайте его заранее.',
+                    style: TextStyle(fontSize: 12, color: _muted, height: 1.3),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.pop(dctx),
+                child: const Text('Отмена',
+                    style: TextStyle(color: _muted, fontWeight: FontWeight.w600)),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _accent,
+                  disabledBackgroundColor: _accent.withAlpha(130),
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                onPressed: saving ? null : submit,
+                child: saving
+                    ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                )
+                    : const Text('Сохранить',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  void _showOwnerAccessIssued(String brandName, String login, String pass) {
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: const Text('Доступ обновлён',
+            style: TextStyle(fontWeight: FontWeight.w800, color: _ink)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Передайте данные. Пароль больше не покажется.',
+                style: TextStyle(color: _muted)),
+            const SizedBox(height: 14),
+            _copyRow('Логин', login),
+            const SizedBox(height: 8),
+            _copyRow('Пароль', pass),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => _copyText('$brandName\nЛогин: $login\nПароль: $pass'),
+            child: const Text('Скопировать всё',
+                style: TextStyle(color: _muted, fontWeight: FontWeight.w600)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dctx),
+            child: const Text('Готово',
+                style: TextStyle(color: _ink, fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showEditSheet(Map<String, dynamic> shop) {
     String s(dynamic v) => v == null ? '' : v.toString().trim();
 
@@ -175,6 +429,8 @@ class _AdminShopsScreenState extends State<AdminShopsScreen> {
     final timeC = TextEditingController(text: s(shop['time']));
     final latC = TextEditingController(text: s(shop['lat']));
     final lngC = TextEditingController(text: s(shop['lng']));
+    final branchC = TextEditingController(text: s(shop['branch_name']));
+    final addressC = TextEditingController(text: s(shop['address']));
 
     final currentCat = s(shop['category']).toLowerCase();
     final catKeys = [..._translations.keys];
@@ -217,6 +473,12 @@ class _AdminShopsScreenState extends State<AdminShopsScreen> {
             if (name != s(shop['name'])) body['name'] = name;
             if (phoneC.text.trim() != s(shop['phone'])) {
               body['phone'] = phoneC.text.trim();
+            }
+            if (branchC.text.trim() != s(shop['branch_name'])) {
+              body['branch_name'] = branchC.text.trim();
+            }
+            if (addressC.text.trim() != s(shop['address'])) {
+              body['address'] = addressC.text.trim();
             }
             if (timeC.text.trim() != s(shop['time'])) {
               body['time'] = timeC.text.trim();
@@ -313,6 +575,23 @@ class _AdminShopsScreenState extends State<AdminShopsScreen> {
                             ),
                             const SizedBox(height: 12),
                             TextField(
+                              controller: branchC,
+                              enabled: !saving,
+                              textInputAction: TextInputAction.next,
+                              onChanged: (_) => clearError(),
+                              decoration: _fieldDecoration('Район',
+                                  hint: 'Например: Балка'),
+                            ),
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: addressC,
+                              enabled: !saving,
+                              textInputAction: TextInputAction.next,
+                              onChanged: (_) => clearError(),
+                              decoration: _fieldDecoration('Адрес'),
+                            ),
+                            const SizedBox(height: 12),
+                            TextField(
                               controller: phoneC,
                               enabled: !saving,
                               keyboardType: TextInputType.phone,
@@ -379,6 +658,24 @@ class _AdminShopsScreenState extends State<AdminShopsScreen> {
                                 ),
                               ],
                             ),
+                            if (shop['brand_id'] != null) ...[
+                              const SizedBox(height: 14),
+                              OutlinedButton.icon(
+                                onPressed:
+                                saving ? null : () => _showOwnerAccessDialog(shop),
+                                icon: const Icon(Icons.key_rounded, size: 18),
+                                label: const Text('Доступ владельца бренда',
+                                    style: TextStyle(fontWeight: FontWeight.w600)),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: _ink,
+                                  backgroundColor: Colors.white,
+                                  side: const BorderSide(color: _line),
+                                  minimumSize: const Size.fromHeight(48),
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12)),
+                                ),
+                              ),
+                            ],
                             AnimatedSize(
                               duration: const Duration(milliseconds: 180),
                               child: formError == null
@@ -483,7 +780,11 @@ class _AdminShopsScreenState extends State<AdminShopsScreen> {
       if (_selectedCategoryKey != 'all' && rawCategory != _selectedCategoryKey) {
         return false;
       }
-      return name.contains(_searchQuery);
+      final branch = (data['branch_name'] ?? '').toString().toLowerCase();
+      final addr = (data['address'] ?? '').toString().toLowerCase();
+      return name.contains(_searchQuery) ||
+          branch.contains(_searchQuery) ||
+          addr.contains(_searchQuery);
     }).toList();
   }
 
@@ -763,6 +1064,9 @@ class _AdminShopsScreenState extends State<AdminShopsScreen> {
     final rawCategory = (data['category'] ?? 'general').toString();
     final category = _translateCategory(rawCategory);
     final bool isActive = data['is_active'] == true;
+    final String branch = (data['branch_name'] ?? '').toString().trim();
+    final String addr = (data['address'] ?? '').toString().trim();
+    final String where = [branch, addr].where((t) => t.isNotEmpty).join(' · ');
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -812,6 +1116,27 @@ class _AdminShopsScreenState extends State<AdminShopsScreen> {
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 13, color: _muted),
                         ),
+                        if (where.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Row(
+                            children: [
+                              const Icon(Icons.place_outlined,
+                                  size: 14, color: _ink),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: Text(
+                                  where,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: _ink),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                         const SizedBox(height: 8),
                         Row(
                           children: [
