@@ -23,6 +23,7 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
   static const _red = Color(0xFFD64545);
 
   List<Map<String, dynamic>> _requests = [];
+    List<Map<String, dynamic>> _brands = []; // заявки брендов с несколькими точками
   bool _loading = true;
   String? _error;
 
@@ -45,17 +46,26 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
   Future<void> _load({bool spinner = true}) async {
     if (spinner) setState(() => _loading = true);
     try {
-      final r = await http
-          .get(Uri.parse('${Api.baseUrl}/api/admin/requests'), headers: Api.headers)
-          .timeout(const Duration(seconds: 15));
-      if (r.statusCode != 200) throw Exception(_errText(r));
-      final body = jsonDecode(r.body) as Map<String, dynamic>;
-      final list = (body['requests'] as List? ?? [])
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .toList();
+      final res = await Future.wait([
+        http
+            .get(Uri.parse('${Api.baseUrl}/api/admin/requests'), headers: Api.headers)
+            .timeout(const Duration(seconds: 15)),
+        http
+            .get(Uri.parse('${Api.baseUrl}/api/admin/brand-requests'), headers: Api.headers)
+            .timeout(const Duration(seconds: 15)),
+      ]);
+      if (res[0].statusCode != 200) throw Exception(_errText(res[0]));
+      List<Map<String, dynamic>> parse(http.Response r) {
+        final body = jsonDecode(r.body) as Map<String, dynamic>;
+        return (body['requests'] as List? ?? [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+      }
+
       if (!mounted) return;
       setState(() {
-        _requests = list;
+        _requests = parse(res[0]);
+        _brands = res[1].statusCode == 200 ? parse(res[1]) : [];
         _loading = false;
         _error = null;
       });
@@ -145,11 +155,12 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
   }
 
   Widget _buildHeader() {
+      final total = _requests.length + _brands.length;
     final subtitle = _loading
         ? 'Новые партнёры'
-        : _requests.isEmpty
+        : total == 0
         ? 'Новых заявок нет'
-        : 'Ждут решения: ${_requests.length}';
+        : 'Ждут решения: $total';
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
       child: Column(
@@ -191,11 +202,12 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
     if (_loading) {
       return const Center(child: CircularProgressIndicator(color: _ink, strokeWidth: 2.5));
     }
-    if (_error != null && _requests.isEmpty) return _buildErrorState(_error!);
+    final empty = _requests.isEmpty && _brands.isEmpty;
+    if (_error != null && empty) return _buildErrorState(_error!);
     return RefreshIndicator(
       color: _ink,
       onRefresh: () => _load(spinner: false),
-      child: _requests.isEmpty
+      child: empty
           ? ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
@@ -206,9 +218,10 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
           : ListView.builder(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
-        itemCount: _requests.length,
-        itemBuilder: (context, index) =>
-            _buildRequestCard(context, _requests[index]),
+        itemCount: _brands.length + _requests.length,
+        itemBuilder: (context, index) => index < _brands.length
+            ? _buildBrandCard(context, _brands[index])
+            : _buildRequestCard(context, _requests[index - _brands.length]),
       ),
     );
   }
@@ -297,6 +310,10 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
     final rows = <Widget>[
       _detailRow(Icons.alternate_email_rounded, 'Контакт',
           (data['login'] ?? 'Не указан').toString()),
+                if ((data['branch_name'] ?? '').toString().isNotEmpty)
+        _detailRow(Icons.place_outlined, 'Район', data['branch_name'].toString()),
+      if ((data['address'] ?? '').toString().isNotEmpty)
+        _detailRow(Icons.home_outlined, 'Адрес', data['address'].toString()),
       _detailRow(Icons.phone_outlined, 'Телефон',
           (data['phone'] ?? 'Не указан').toString()),
       if (coords.isNotEmpty)
@@ -722,6 +739,504 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
           IconButton(
             icon: const Icon(Icons.copy_rounded, color: _muted, size: 20),
             onPressed: () => _copy(value),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------- ЗАЯВКИ БРЕНДОВ (НЕСКОЛЬКО ТОЧЕК) ----------
+  List<Map<String, dynamic>> _branchesOf(Map<String, dynamic> data) =>
+      (data['branches'] as List? ?? [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+
+  String _branchTitle(Map<String, dynamic> b) {
+    final n = (b['branch_name'] ?? '').toString().trim();
+    return n.isEmpty ? 'Точка №${b['id']}' : n;
+  }
+
+  Widget _buildBrandCard(BuildContext context, Map<String, dynamic> data) {
+    final logo = (data['logo_url'] ?? '').toString();
+    final branches = _branchesOf(data);
+    final sub = 'Точек: ${branches.length} · ${branches.map(_branchTitle).join(', ')}';
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: _line),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _showBrandDetails(context, data),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                _logoBox(logo, 52, 14),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        (data['name'] ?? 'Без названия').toString(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w700, color: _ink),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        sub,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13, color: _muted),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right_rounded, color: _muted),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _branchInfoCard(Map<String, dynamic> b) {
+    final coords = _coords(b);
+    final lines = <String>[
+      if ((b['address'] ?? '').toString().isNotEmpty) b['address'].toString(),
+      if ((b['phone'] ?? '').toString().isNotEmpty) b['phone'].toString(),
+      if ((b['time'] ?? '').toString().isNotEmpty) b['time'].toString(),
+      if (coords.isNotEmpty) coords,
+    ];
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(_branchTitle(b),
+              style: const TextStyle(
+                  fontSize: 16, fontWeight: FontWeight.w700, color: _ink)),
+          for (final l in lines)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(l, style: const TextStyle(fontSize: 13, color: _muted)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  void _showBrandDetails(BuildContext context, Map<String, dynamic> data) {
+    final logo = (data['logo_url'] ?? '').toString();
+    final branches = _branchesOf(data);
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => Container(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.9,
+        ),
+        decoration: const BoxDecoration(
+          color: _bg,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                    color: _line, borderRadius: BorderRadius.circular(10)),
+              ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(20, 24, 20, 8),
+                  children: [
+                    Center(child: _logoBox(logo, 96, 26, iconSize: 40)),
+                    const SizedBox(height: 18),
+                    Text(
+                      (data['name'] ?? 'Заявка').toString(),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          fontSize: 24, fontWeight: FontWeight.w800, color: _ink),
+                    ),
+                    const SizedBox(height: 6),
+                    Text('Точек: ${branches.length}',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 14, color: _muted)),
+                    const SizedBox(height: 20),
+                    for (final b in branches) _branchInfoCard(b),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 54,
+                        child: OutlinedButton(
+                          onPressed: () async {
+                            Navigator.pop(sheetCtx);
+                            await _rejectBrand(data);
+                          },
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: _red,
+                            side: const BorderSide(color: _line),
+                            backgroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12)),
+                          ),
+                          child: const Text('Отклонить',
+                              style: TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.w600)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: SizedBox(
+                        height: 54,
+                        child: ElevatedButton(
+                          onPressed: () {
+                            Navigator.pop(sheetCtx);
+                            _showBrandCredentialsDialog(data);
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _accent,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12)),
+                          ),
+                          child: const Text('Одобрить',
+                              style: TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.w600)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _rejectBrand(Map<String, dynamic> data) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: const Text('Отклонить заявку?',
+            style: TextStyle(fontWeight: FontWeight.w800, color: _ink)),
+        content: const Text(
+          'Заявка и все её точки будут удалены. Владелец сможет подать новую.',
+          style: TextStyle(color: _muted),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dctx, false),
+            child: const Text('Нет',
+                style: TextStyle(color: _ink, fontWeight: FontWeight.w600)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dctx, true),
+            child: const Text('Отклонить',
+                style: TextStyle(color: _red, fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
+    ) ??
+        false;
+    if (!ok) return;
+    final err = await _post('/api/admin/brand-requests/${data['id']}/reject');
+    if (err != null) {
+      _snack(err, error: true);
+    } else {
+      _snack('Заявка отклонена');
+      _load(spinner: false);
+    }
+  }
+
+  // Доступы: владелец + каждая точка. Пароли предзаполнены случайными.
+  void _showBrandCredentialsDialog(Map<String, dynamic> data) {
+    final branches = _branchesOf(data);
+    final ownerLogin = TextEditingController();
+    final ownerPass = TextEditingController(text: _randomPassword());
+    final bLogin = {for (final b in branches) b['id']: TextEditingController()};
+    final bPass = {
+      for (final b in branches) b['id']: TextEditingController(text: _randomPassword())
+    };
+    bool saving = false;
+    String? formError;
+
+    bool okLogin(String s) => s.length >= 3 && !s.contains(RegExp(r'\s'));
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (dctx) => StatefulBuilder(
+        builder: (dctx, setDialog) {
+          Future<void> submit() async {
+            final oLogin = ownerLogin.text.trim();
+            final oPass = ownerPass.text.trim();
+            if (!okLogin(oLogin)) {
+              setDialog(() => formError = 'Логин владельца: от 3 символов, без пробелов');
+              return;
+            }
+            if (oPass.length < 8) {
+              setDialog(() => formError = 'Пароль владельца: минимум 8 символов');
+              return;
+            }
+            final seen = <String>{oLogin.toLowerCase()};
+            final accounts = <Map<String, dynamic>>[];
+            for (final b in branches) {
+              final l = bLogin[b['id']]!.text.trim();
+              final p = bPass[b['id']]!.text.trim();
+              if (!okLogin(l)) {
+                setDialog(() => formError =
+                'Логин точки «${_branchTitle(b)}»: от 3 символов, без пробелов');
+                return;
+              }
+              if (p.length < 8) {
+                setDialog(() =>
+                formError = 'Пароль точки «${_branchTitle(b)}»: минимум 8 символов');
+                return;
+              }
+              if (!seen.add(l.toLowerCase())) {
+                setDialog(() => formError = 'Логины не должны повторяться');
+                return;
+              }
+              accounts.add({'id': b['id'], 'login': l, 'password': p});
+            }
+
+            setDialog(() {
+              saving = true;
+              formError = null;
+            });
+
+            final err = await _post('/api/admin/brand-requests/${data['id']}/approve', {
+              'owner_login': oLogin,
+              'owner_password': oPass,
+              'branches': accounts,
+            });
+
+            if (err != null) {
+              if (dctx.mounted) {
+                setDialog(() {
+                  saving = false;
+                  formError = err;
+                });
+              }
+              return;
+            }
+
+            if (dctx.mounted) Navigator.pop(dctx);
+            _showBrandAccessIssued(data, oLogin, oPass, accounts);
+            _load(spinner: false);
+          }
+
+          Widget field(TextEditingController c, String label,
+              {bool autofocus = false}) =>
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: TextField(
+                  controller: c,
+                  enabled: !saving,
+                  autofocus: autofocus,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  onChanged: (_) {
+                    if (formError != null) setDialog(() => formError = null);
+                  },
+                  decoration: _fieldDecoration(label),
+                ),
+              );
+
+          Widget section(String t) => Padding(
+            padding: const EdgeInsets.only(top: 10, bottom: 8),
+            child: Text(t,
+                style: const TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w800, color: _ink)),
+          );
+
+          return AlertDialog(
+            backgroundColor: Colors.white,
+            surfaceTintColor: Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+            title: const Text('Выдача доступа',
+                style: TextStyle(fontWeight: FontWeight.w800, color: _ink)),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  section('Владелец (видит все точки)'),
+                  field(ownerLogin, 'Логин владельца', autofocus: true),
+                  field(ownerPass, 'Пароль владельца'),
+                  for (final b in branches) ...[
+                    section('Точка: ${_branchTitle(b)}'),
+                    field(bLogin[b['id']]!, 'Логин точки'),
+                    field(bPass[b['id']]!, 'Пароль точки'),
+                  ],
+                  TextButton.icon(
+                    onPressed: saving
+                        ? null
+                        : () => setDialog(() {
+                      ownerPass.text = _randomPassword();
+                      for (final b in branches) {
+                        bPass[b['id']]!.text = _randomPassword();
+                      }
+                    }),
+                    icon: const Icon(Icons.autorenew_rounded, size: 18, color: _ink),
+                    label: const Text('Сгенерировать все пароли',
+                        style: TextStyle(color: _ink, fontWeight: FontWeight.w600)),
+                  ),
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 180),
+                    child: formError == null
+                        ? const SizedBox(width: double.infinity)
+                        : Padding(
+                      padding: const EdgeInsets.only(top: 8, left: 2),
+                      child: Text(
+                        formError!,
+                        style: const TextStyle(
+                            fontSize: 13, color: _red, height: 1.3),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Логины не должны совпадать между собой и с уже существующими. '
+                        'После сохранения пароли не показываются, передайте их заранее.',
+                    style: TextStyle(fontSize: 12, color: _muted, height: 1.3),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.pop(dctx),
+                child: const Text('Отмена',
+                    style: TextStyle(color: _muted, fontWeight: FontWeight.w600)),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _accent,
+                  disabledBackgroundColor: _accent.withAlpha(130),
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                onPressed: saving ? null : submit,
+                child: saving
+                    ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                )
+                    : const Text('Сохранить',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  void _showBrandAccessIssued(Map<String, dynamic> data, String ownerLogin,
+      String ownerPass, List<Map<String, dynamic>> accounts) {
+    if (!mounted) return;
+    final titles = {for (final b in _branchesOf(data)) b['id']: _branchTitle(b)};
+
+    final all = StringBuffer();
+    all.writeln('${data['name']}: владелец');
+    all.writeln('Логин: $ownerLogin');
+    all.writeln('Пароль: $ownerPass');
+    for (final a in accounts) {
+      all.writeln();
+      all.writeln('Точка ${titles[a['id']] ?? ''}');
+      all.writeln('Логин: ${a['login']}');
+      all.writeln('Пароль: ${a['password']}');
+    }
+
+    Widget block(String title, String login, String pass) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 14, bottom: 8),
+          child: Text(title,
+              style: const TextStyle(
+                  fontSize: 14, fontWeight: FontWeight.w800, color: _ink)),
+        ),
+        _copyRow('Логин', login),
+        const SizedBox(height: 8),
+        _copyRow('Пароль', pass),
+      ],
+    );
+
+    showDialog(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: const Text('Доступ выдан',
+            style: TextStyle(fontWeight: FontWeight.w800, color: _ink)),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Передайте данные. Пароли больше не покажутся.',
+                  style: TextStyle(color: _muted)),
+              block('Владелец', ownerLogin, ownerPass),
+              for (final a in accounts)
+                block('Точка: ${titles[a['id']] ?? ''}', a['login'].toString(),
+                    a['password'].toString()),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => _copy(all.toString()),
+            child: const Text('Скопировать всё',
+                style: TextStyle(color: _muted, fontWeight: FontWeight.w600)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dctx),
+            child: const Text('Готово',
+                style: TextStyle(color: _ink, fontWeight: FontWeight.w700)),
           ),
         ],
       ),
