@@ -44,3 +44,15 @@ class Api {
     await _s.delete(key: _kName);
   }
 }
+/// Красивый вид номера для показа. В базе номер остаётся +373XXXXXXXX.
+/// 533 12345 для городских, +373 77 123456 для мобильных.
+String formatPhone(String raw) {
+  final d = raw.replaceAll(RegExp(r'\D'), '');
+  if (d.length == 11 && d.startsWith('373533')) {
+    return '533 ${d.substring(6)}';
+  }
+  if (d.length == 11 && d.startsWith('373')) {
+    return '+373 ${d.substring(3, 5)} ${d.substring(5)}';
+  }
+  return raw; // незнакомый формат показываем как есть
+}

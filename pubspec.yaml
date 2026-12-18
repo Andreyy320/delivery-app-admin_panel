@@ -41,7 +41,7 @@ dependencies:
   # State management
   provider: ^6.0.5
   cupertino_icons: ^1.0.5
-  image_picker: ^1.2.1
+  image_picker: ^1.2.4
   flutter_map: ^7.0.2
   latlong2: ^0.9.1
   shared_preferences: ^2.5.6

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'api.dart';
+import 'admin_product_form.dart';
 
 class AdminProductsScreen extends StatefulWidget {
   final dynamic shopId;
@@ -26,6 +27,22 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
   static const _green = Color(0xFF3FA66B);
   static const _red = Color(0xFFD64545);
 
+  // веб: ширины колонок
+  static const double _wWeight = 90;
+  static const double _wPrice = 120;
+  static const double _wStatus = 190;
+
+  bool get _wide => MediaQuery.of(context).size.width >= 900;
+  double get _hPad => _wide ? 32 : 20;
+
+  // веб: поля поиска под заголовками колонок
+  final Map<String, TextEditingController> _colCtrl = {
+    'name': TextEditingController(),
+    'category': TextEditingController(),
+    'price': TextEditingController(),
+  };
+  bool get _hasColQuery => _colCtrl.values.any((c) => c.text.trim().isNotEmpty);
+
   String _searchQuery = '';
   String _filter = 'all'; // all | visible | hidden
   final TextEditingController _searchController = TextEditingController();
@@ -43,6 +60,9 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
   @override
   void dispose() {
     _searchController.dispose();
+    for (final c in _colCtrl.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -155,6 +175,25 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
     ));
   }
 
+  // ---------- ФОРМА ТОВАРА (добавить / изменить) ----------
+  Future<void> _openForm([Map<String, dynamic>? p]) async {
+    // существующие категории — для быстрых кнопок в форме
+    final cats = <String>{
+      for (final x in _products) (x['category'] ?? '').toString().trim()
+    }..remove('');
+    final categories = cats.toList()..sort();
+    final result = await showProductForm(context,
+        shopId: widget.shopId, product: p, categories: categories);
+    if (!mounted || result == null) return;
+    if (result == 'delete') {
+      if (p != null) await _delete(p);
+      return;
+    }
+    // created / saved: перечитываем список с сервера (новые id, фото, поля)
+    await _load(spinner: false);
+    _snack(result == 'created' ? 'Товар добавлен' : 'Сохранено');
+  }
+
   // ---------- ХЕЛПЕРЫ ----------
   bool _isVisible(Map<String, dynamic> p) => p['is_available'] != false;
 
@@ -175,9 +214,24 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
 
   List<Map<String, dynamic>> _filtered() {
     final q = _searchQuery.trim().toLowerCase();
+    final cName = _colCtrl['name']!.text.trim().toLowerCase();
+    final cCat = _colCtrl['category']!.text.trim().toLowerCase();
+    final cPrice = _colCtrl['price']!.text.trim().toLowerCase();
     return _products.where((p) {
       if (_filter == 'visible' && !_isVisible(p)) return false;
       if (_filter == 'hidden' && _isVisible(p)) return false;
+      if (cName.isNotEmpty &&
+          !(p['title'] ?? '').toString().toLowerCase().contains(cName)) {
+        return false;
+      }
+      if (cCat.isNotEmpty &&
+          !(p['category'] ?? '').toString().toLowerCase().contains(cCat)) {
+        return false;
+      }
+      if (cPrice.isNotEmpty &&
+          !(_num(p['price'])?.toString() ?? '').contains(cPrice)) {
+        return false;
+      }
       if (q.isEmpty) return true;
       return (p['title'] ?? '').toString().toLowerCase().contains(q) ||
           (p['category'] ?? '').toString().toLowerCase().contains(q);
@@ -189,28 +243,6 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
     borderSide: BorderSide(color: c, width: w),
   );
 
-  InputDecoration _fieldDecoration(String label, {String? hint}) {
-    OutlineInputBorder b(Color c, [double w = 1]) => OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: BorderSide(color: c, width: w),
-    );
-    return InputDecoration(
-      labelText: label,
-      hintText: hint,
-      alignLabelWithHint: true,
-      labelStyle: const TextStyle(color: _muted),
-      floatingLabelStyle: const TextStyle(color: _ink),
-      hintStyle: const TextStyle(color: _muted, fontSize: 13),
-      filled: true,
-      fillColor: Colors.white,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-      border: b(_line),
-      enabledBorder: b(_line),
-      disabledBorder: b(_line),
-      focusedBorder: b(_ink, 1.5),
-    );
-  }
-
   // ---------- ЭКРАН ----------
   @override
   Widget build(BuildContext context) {
@@ -219,7 +251,8 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
+            constraints:
+            BoxConstraints(maxWidth: _wide ? double.infinity : 760),
             child: Column(
               children: [
                 _buildHeader(),
@@ -251,13 +284,33 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
     );
   }
 
+  Widget _addButton() {
+    return SizedBox(
+      height: 48,
+      child: ElevatedButton.icon(
+        onPressed: () => _openForm(),
+        icon: const Icon(Icons.add_rounded, size: 20),
+        label: const Text('Добавить',
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: _accent,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          shape:
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
+    );
+  }
+
   Widget _buildHeader() {
     final subtitle = _loading
         ? widget.shopName
         : '${widget.shopName} · ${_products.length} товаров';
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+      padding: EdgeInsets.fromLTRB(_hPad, 16, _hPad, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -274,6 +327,8 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                 tooltip: 'Обновить',
                 onTap: () => _load(),
               ),
+              const SizedBox(width: 10),
+              _addButton(),
             ],
           ),
           const SizedBox(height: 20),
@@ -294,33 +349,56 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
             style: const TextStyle(fontSize: 15, color: _muted),
           ),
           const SizedBox(height: 16),
-          TextField(
-            controller: _searchController,
-            style: const TextStyle(fontSize: 15, color: _ink),
-            onChanged: (v) => setState(() => _searchQuery = v),
-            decoration: InputDecoration(
-              hintText: 'Название или категория',
-              hintStyle: const TextStyle(color: _muted),
-              prefixIcon: const Icon(Icons.search_rounded, color: _muted),
-              suffixIcon: _searchQuery.isEmpty
-                  ? null
-                  : IconButton(
-                icon: const Icon(Icons.close_rounded, color: _muted, size: 20),
-                onPressed: () {
-                  _searchController.clear();
-                  setState(() => _searchQuery = '');
-                },
+          if (!_wide)
+            TextField(
+              controller: _searchController,
+              style: const TextStyle(fontSize: 15, color: _ink),
+              onChanged: (v) => setState(() => _searchQuery = v),
+              decoration: InputDecoration(
+                hintText: 'Название или категория',
+                hintStyle: const TextStyle(color: _muted),
+                prefixIcon: const Icon(Icons.search_rounded, color: _muted),
+                suffixIcon: _searchQuery.isEmpty
+                    ? null
+                    : IconButton(
+                  icon: const Icon(Icons.close_rounded,
+                      color: _muted, size: 20),
+                  onPressed: () {
+                    _searchController.clear();
+                    setState(() => _searchQuery = '');
+                  },
+                ),
+                filled: true,
+                fillColor: Colors.white,
+                contentPadding: const EdgeInsets.symmetric(vertical: 16),
+                border: _border(_line),
+                enabledBorder: _border(_line),
+                focusedBorder: _border(_accent, 1.5),
               ),
-              filled: true,
-              fillColor: Colors.white,
-              contentPadding: const EdgeInsets.symmetric(vertical: 16),
-              border: _border(_line),
-              enabledBorder: _border(_line),
-              focusedBorder: _border(_ink, 1.5),
             ),
-          ),
           const SizedBox(height: 12),
-          _buildChips(),
+          _wide
+              ? Row(
+            children: [
+              Expanded(child: _buildChips()),
+              if (_hasColQuery)
+                TextButton.icon(
+                  onPressed: () => setState(() {
+                    for (final c in _colCtrl.values) {
+                      c.clear();
+                    }
+                  }),
+                  icon: const Icon(Icons.close_rounded,
+                      size: 16, color: _muted),
+                  label: const Text('Сбросить фильтры',
+                      style: TextStyle(
+                          color: _ink,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600)),
+                ),
+            ],
+          )
+              : _buildChips(),
         ],
       ),
     );
@@ -338,42 +416,31 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
         children: types.map((t) {
           final id = t['id']!;
           final isSel = _filter == id;
-          return Padding(
-            padding: const EdgeInsets.only(right: 8),
+          return MouseRegion(
+            cursor: SystemMouseCursors.click,
             child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
               onTap: () => setState(() => _filter = id),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                decoration: BoxDecoration(
-                  color: isSel ? Colors.white : Colors.transparent,
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(
-                    color: isSel ? _ink : _line,
-                    width: isSel ? 1.5 : 1,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(4, 6, 20, 4),
+                child: IntrinsicWidth(
+                  child: Column(
+                    children: [
+                      Text(
+                        '${t['name']} ${_count(id)}',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: isSel ? _ink : _muted,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Container(
+                        height: 2,
+                        color: isSel ? _accent : Colors.transparent,
+                      ),
+                    ],
                   ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      t['name']!,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: isSel ? FontWeight.w700 : FontWeight.w500,
-                        color: isSel ? _ink : _muted,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      '${_count(id)}',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: isSel ? _muted : _line,
-                      ),
-                    ),
-                  ],
                 ),
               ),
             ),
@@ -385,7 +452,8 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
 
   Widget _buildBody() {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator(color: _ink, strokeWidth: 2.5));
+      return const Center(
+          child: CircularProgressIndicator(color: _ink, strokeWidth: 2.5));
     }
     if (_error != null && _products.isEmpty) {
       return Center(
@@ -412,7 +480,7 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
     }
 
     final data = _filtered();
-    return RefreshIndicator(
+    final list = RefreshIndicator(
       color: _ink,
       onRefresh: () => _load(spinner: false),
       child: data.isEmpty
@@ -424,7 +492,9 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
           const SizedBox(height: 12),
           Center(
             child: Text(
-              _products.isEmpty ? 'В меню пока нет товаров' : 'Ничего не найдено',
+              _products.isEmpty
+                  ? 'В меню пока нет товаров'
+                  : 'Ничего не найдено',
               style: const TextStyle(color: _muted, fontSize: 15),
             ),
           ),
@@ -432,17 +502,233 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
       )
           : ListView.builder(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+        padding: EdgeInsets.fromLTRB(_hPad, _wide ? 4 : 8, _hPad, 32),
         itemCount: data.length,
-        itemBuilder: (context, i) => _buildProductCard(data[i]),
+        itemBuilder: (context, i) =>
+        _wide ? _buildProductRow(data[i]) : _buildProductCard(data[i]),
+      ),
+    );
+    if (!_wide) return list;
+    return Column(
+      children: [
+        _buildColumnHeader(),
+        Expanded(child: list),
+      ],
+    );
+  }
+
+  // ---------- ПЕРЕКЛЮЧАТЕЛЬ НАЛИЧИЯ ----------
+  Widget _availSwitch(Map<String, dynamic> p) => Switch(
+    value: _isVisible(p),
+    onChanged: (v) => _toggle(p, v),
+    activeColor: Colors.white,
+    activeTrackColor: _green,
+    inactiveThumbColor: Colors.white,
+    inactiveTrackColor: const Color(0xFFD5D6DA),
+    trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
+    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  );
+
+  // ---------- ВЕБ: ШАПКА ТАБЛИЦЫ С ПОЛЯМИ ПОИСКА ----------
+  Widget _buildColumnHeader() {
+    Widget cell(String title, {String? col}) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+              fontSize: 12, fontWeight: FontWeight.w700, color: _muted),
+        ),
+        const SizedBox(height: 4),
+        SizedBox(
+          height: 40,
+          child: col == null
+              ? null
+              : TextField(
+            controller: _colCtrl[col],
+            onChanged: (_) => setState(() {}),
+            autocorrect: false,
+            cursorColor: _accent,
+            style: const TextStyle(fontSize: 14, color: _ink),
+            decoration: const InputDecoration(
+              hintText: 'Поиск',
+              hintStyle: TextStyle(color: _muted, fontSize: 14),
+              prefixIcon:
+              Icon(Icons.search_rounded, size: 18, color: _muted),
+              prefixIconConstraints:
+              BoxConstraints(minWidth: 26, minHeight: 24),
+              isDense: true,
+              contentPadding: EdgeInsets.symmetric(vertical: 10),
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: UnderlineInputBorder(
+                  borderSide: BorderSide(color: _accent, width: 1.5)),
+            ),
+          ),
+        ),
+      ],
+    );
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(_hPad, 4, _hPad, 8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: _line)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(flex: 4, child: cell('Товар', col: 'name')),
+            const SizedBox(width: 12),
+            Expanded(flex: 2, child: cell('Категория', col: 'category')),
+            const SizedBox(width: 12),
+            SizedBox(width: _wWeight, child: cell('Вес')),
+            const SizedBox(width: 12),
+            SizedBox(width: _wPrice, child: cell('Цена', col: 'price')),
+            const SizedBox(width: 12),
+            SizedBox(width: _wStatus, child: cell('Наличие')),
+            const SizedBox(width: 12),
+            const SizedBox(width: 24), // место под иконку правки
+          ],
+        ),
       ),
     );
   }
 
-  Widget _thumb(String url, double size) {
-    const icon = Icon(Icons.inventory_2_outlined, color: _muted, size: 24);
+  // ---------- ВЕБ: СТРОКА ТАБЛИЦЫ ----------
+  Widget _buildProductRow(Map<String, dynamic> p) {
+    final title = (p['title'] ?? 'Без названия').toString();
+    final desc = (p['description'] ?? '').toString().trim();
+    final category = (p['category'] ?? '').toString().trim();
+    final weight = (p['weight'] ?? '').toString().trim();
+    final image = (p['image_url'] ?? '').toString();
+    final visible = _isVisible(p);
+
+    return Padding(
+      key: ValueKey('${p['id']}'),
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _openForm(p),
+          child: SizedBox(
+            height: 68,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: 4,
+                    child: Row(
+                      children: [
+                        Opacity(
+                            opacity: visible ? 1 : 0.45,
+                            child: _thumb(image, 44, radius: 10)),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Opacity(
+                            opacity: visible ? 1 : 0.6,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      color: _ink),
+                                ),
+                                if (desc.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 2),
+                                    child: Text(
+                                      desc,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                          fontSize: 12, color: _muted),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: Text(
+                      category.isEmpty ? '—' : category,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 14, color: visible ? _ink : _muted),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    width: _wWeight,
+                    child: Text(
+                      (weight.isEmpty || weight == 'null') ? '—' : weight,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 14, color: _muted),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    width: _wPrice,
+                    child: Text(
+                      _money(p['price']),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: visible ? _ink : _muted),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    width: _wStatus,
+                    child: Row(
+                      children: [
+                        _availSwitch(p),
+                        const SizedBox(width: 8),
+                        Text(
+                          visible ? 'В наличии' : 'Скрыт',
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: visible ? _green : _red),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  const Icon(Icons.edit_outlined, size: 20, color: _muted),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _thumb(String url, double size, {double radius = 14}) {
+    final icon = Icon(Icons.inventory_2_outlined,
+        color: _muted, size: size < 50 ? 20 : 24);
     return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(radius),
       child: Container(
         width: size,
         height: size,
@@ -480,7 +766,7 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () => _showEditSheet(p),
+          onTap: () => _openForm(p),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 12, 6, 12),
             child: Row(
@@ -498,7 +784,9 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                              fontSize: 15, fontWeight: FontWeight.w700, color: _ink),
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: _ink),
                         ),
                         if (meta.isNotEmpty) ...[
                           const SizedBox(height: 2),
@@ -506,7 +794,8 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                             meta,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 12, color: _muted),
+                            style:
+                            const TextStyle(fontSize: 12, color: _muted),
                           ),
                         ],
                         const SizedBox(height: 6),
@@ -542,282 +831,11 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                     ),
                   ),
                 ),
-                Switch(
-                  value: visible,
-                  onChanged: (v) => _toggle(p, v),
-                  activeColor: Colors.white,
-                  activeTrackColor: _ink,
-                  inactiveThumbColor: Colors.white,
-                  inactiveTrackColor: _line,
-                  trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
-                ),
+                _availSwitch(p),
               ],
             ),
           ),
         ),
-      ),
-    );
-  }
-
-  // ---------- ПРАВКА ТОВАРА ----------
-  void _showEditSheet(Map<String, dynamic> p) {
-    String s(dynamic v) => v == null ? '' : v.toString().trim();
-
-    final priceNum = _num(p['price']);
-    final titleC = TextEditingController(text: s(p['title']));
-    final priceC = TextEditingController(
-        text: priceNum == null
-            ? ''
-            : (priceNum == priceNum.toInt()
-            ? priceNum.toInt().toString()
-            : priceNum.toString()));
-    final categoryC = TextEditingController(text: s(p['category']));
-    final descC = TextEditingController(text: s(p['description']));
-
-    bool saving = false;
-    String? formError;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetCtx) => StatefulBuilder(
-        builder: (sheetCtx, setSheet) {
-          Future<void> submit() async {
-            final title = titleC.text.trim();
-            if (title.isEmpty) {
-              setSheet(() => formError = 'Введите название товара');
-              return;
-            }
-            final price = double.tryParse(priceC.text.trim().replaceAll(',', '.'));
-            if (price == null || price < 0) {
-              setSheet(() => formError = 'Цена: введите число');
-              return;
-            }
-
-            // отправляем только то, что реально изменилось
-            final body = <String, dynamic>{};
-            if (title != s(p['title'])) body['title'] = title;
-            if (price != priceNum) body['price'] = price;
-            if (categoryC.text.trim() != s(p['category'])) {
-              body['category'] = categoryC.text.trim();
-            }
-            if (descC.text.trim() != s(p['description'])) {
-              body['description'] = descC.text.trim();
-            }
-
-            if (body.isEmpty) {
-              Navigator.pop(sheetCtx);
-              return;
-            }
-
-            setSheet(() {
-              saving = true;
-              formError = null;
-            });
-
-            try {
-              final r = await http
-                  .patch(Uri.parse('${Api.baseUrl}/api/admin/products/${p['id']}'),
-                  headers: Api.headers, body: jsonEncode(body))
-                  .timeout(const Duration(seconds: 15));
-              if (r.statusCode != 200) throw Exception(_errText(r));
-              if (!mounted) return;
-              setState(() => p.addAll(body));
-              if (sheetCtx.mounted) Navigator.pop(sheetCtx);
-              _snack('Сохранено');
-            } catch (e) {
-              if (sheetCtx.mounted) {
-                setSheet(() {
-                  saving = false;
-                  formError = e.toString().replaceFirst('Exception: ', '');
-                });
-              }
-            }
-          }
-
-          void clearError() {
-            if (formError != null) setSheet(() => formError = null);
-          }
-
-          return Padding(
-            padding: EdgeInsets.only(bottom: MediaQuery.of(sheetCtx).viewInsets.bottom),
-            child: Container(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(sheetCtx).size.height * 0.92,
-              ),
-              decoration: const BoxDecoration(
-                color: _bg,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-              ),
-              child: SafeArea(
-                top: false,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const SizedBox(height: 10),
-                    Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                          color: _line, borderRadius: BorderRadius.circular(10)),
-                    ),
-                    Flexible(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                _thumb(s(p['image_url']), 64),
-                                const SizedBox(width: 14),
-                                const Expanded(
-                                  child: Text(
-                                    'Изменить товар',
-                                    style: TextStyle(
-                                        fontSize: 24,
-                                        fontWeight: FontWeight.w800,
-                                        color: _ink),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 20),
-                            TextField(
-                              controller: titleC,
-                              enabled: !saving,
-                              textInputAction: TextInputAction.next,
-                              onChanged: (_) => clearError(),
-                              decoration: _fieldDecoration('Название'),
-                            ),
-                            const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: TextField(
-                                    controller: priceC,
-                                    enabled: !saving,
-                                    keyboardType: const TextInputType.numberWithOptions(
-                                        decimal: true),
-                                    onChanged: (_) => clearError(),
-                                    decoration: _fieldDecoration('Цена'),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: TextField(
-                                    controller: categoryC,
-                                    enabled: !saving,
-                                    textInputAction: TextInputAction.next,
-                                    onChanged: (_) => clearError(),
-                                    decoration: _fieldDecoration('Категория'),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                            TextField(
-                              controller: descC,
-                              enabled: !saving,
-                              minLines: 3,
-                              maxLines: 6,
-                              keyboardType: TextInputType.multiline,
-                              onChanged: (_) => clearError(),
-                              decoration: _fieldDecoration('Описание'),
-                            ),
-                            AnimatedSize(
-                              duration: const Duration(milliseconds: 180),
-                              child: formError == null
-                                  ? const SizedBox(width: double.infinity)
-                                  : Padding(
-                                padding: const EdgeInsets.only(top: 14, left: 2),
-                                child: Text(
-                                  formError!,
-                                  style: const TextStyle(
-                                      fontSize: 13, color: _red, height: 1.3),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: TextButton.icon(
-                                onPressed: saving
-                                    ? null
-                                    : () {
-                                  Navigator.pop(sheetCtx);
-                                  _delete(p);
-                                },
-                                icon: const Icon(Icons.delete_outline_rounded,
-                                    color: _red, size: 20),
-                                label: const Text('Удалить товар',
-                                    style: TextStyle(
-                                        color: _red, fontWeight: FontWeight.w600)),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: SizedBox(
-                              height: 54,
-                              child: OutlinedButton(
-                                onPressed: saving ? null : () => Navigator.pop(sheetCtx),
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: _ink,
-                                  backgroundColor: Colors.white,
-                                  side: const BorderSide(color: _line),
-                                  shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(12)),
-                                ),
-                                child: const Text('Отмена',
-                                    style: TextStyle(
-                                        fontSize: 16, fontWeight: FontWeight.w600)),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: SizedBox(
-                              height: 54,
-                              child: ElevatedButton(
-                                onPressed: saving ? null : submit,
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: _accent,
-                                  disabledBackgroundColor: _accent.withAlpha(130),
-                                  foregroundColor: Colors.white,
-                                  elevation: 0,
-                                  shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(12)),
-                                ),
-                                child: saving
-                                    ? const SizedBox(
-                                  width: 22,
-                                  height: 22,
-                                  child: CircularProgressIndicator(
-                                      color: Colors.white, strokeWidth: 2.5),
-                                )
-                                    : const Text('Сохранить',
-                                    style: TextStyle(
-                                        fontSize: 16, fontWeight: FontWeight.w600)),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
       ),
     );
   }

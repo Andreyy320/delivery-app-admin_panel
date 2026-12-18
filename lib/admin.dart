@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import 'Ypravlenie_zavedeniem.dart';
 import 'user.dart';
-import 'create_edit_order_screen.dart';
+import 'admin_statistics_screen.dart';
 import 'order.dart';
 import 'Login_Screen.dart';
 import 'admin_requests_screen.dart';
 import 'admin_logs_screen.dart';
 import 'api.dart';
 
-class AdminHome extends StatelessWidget {
+class AdminHome extends StatefulWidget {
   final String adminName;
 
   const AdminHome({
@@ -16,11 +16,29 @@ class AdminHome extends StatelessWidget {
     required this.adminName,
   });
 
+  @override
+  State<AdminHome> createState() => _AdminHomeState();
+}
+
+class _AdminHomeState extends State<AdminHome> {
+  int _index = 0; // выбранный раздел в меню слева
+
+  String get adminName => widget.adminName;
+
   static const _bg = Color(0xFFF5F5F3);
   static const _ink = Color(0xFF16181D);
   static const _muted = Color(0xFF7B808A);
   static const _line = Color(0xFFE2E3E6);
   static const _accent = Color(0xFFF26B1D);
+
+  Future<void> _logout() async {
+    await Api.logout();
+    if (!mounted) return;
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -36,6 +54,11 @@ class AdminHome extends StatelessWidget {
         AdminStatisticsScreen(currentAdminName: adminName));
     final logs = _Section('Журнал', '', Icons.history_rounded,
         const AdminLogsScreen());
+
+    // широкий экран: меню слева, раздел справа
+    if (MediaQuery.of(context).size.width >= 900) {
+      return _wideLayout([orders, requests, shops, clients, stats, logs]);
+    }
 
     return Scaffold(
       backgroundColor: _bg,
@@ -81,15 +104,7 @@ class AdminHome extends StatelessWidget {
                           tooltip: 'Выйти',
                           icon: const Icon(Icons.logout_rounded,
                               color: _ink, size: 21),
-                          onPressed: () async {
-                            await Api.logout();
-                            if (!context.mounted) return;
-                            Navigator.pushReplacement(
-                              context,
-                              MaterialPageRoute(
-                                  builder: (_) => const LoginScreen()),
-                            );
-                          },
+                          onPressed: _logout,
                         ),
                       ),
                     ],
@@ -135,6 +150,75 @@ class AdminHome extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _wideLayout(List<_Section> sections) {
+    Widget item(String title, IconData icon, bool selected, VoidCallback onTap) =>
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Material(
+            color: selected ? const Color(0xFFFFEDE0) : Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: onTap,
+              child: Padding(
+                padding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                child: Row(
+                  children: [
+                    Icon(icon, size: 20, color: selected ? _accent : _muted),
+                    const SizedBox(width: 12),
+                    Text(title,
+                        style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: _ink)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+    return Scaffold(
+      backgroundColor: _bg,
+      body: Row(
+        children: [
+          Container(
+            width: 220,
+            color: Colors.white,
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
+                  child: Text(adminName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: _ink)),
+                ),
+                for (var i = 0; i < sections.length; i++)
+                  item(sections[i].title, sections[i].icon, i == _index,
+                          () => setState(() => _index = i)),
+                const Spacer(),
+                item('Выйти', Icons.logout_rounded, false, _logout),
+              ],
+            ),
+          ),
+          Expanded(
+            child: KeyedSubtree(
+              key: ValueKey(_index),
+              child: sections[_index].page,
+            ),
+          ),
+        ],
       ),
     );
   }

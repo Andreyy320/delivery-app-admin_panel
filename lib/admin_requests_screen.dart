@@ -21,6 +21,7 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
   static const _line = Color(0xFFE2E3E6);
   static const _accent = Color(0xFFF26B1D);
   static const _red = Color(0xFFD64545);
+  static const _field = Color(0xFFF2F1EF);
 
   List<Map<String, dynamic>> _requests = [];
   List<Map<String, dynamic>> _brands = []; // заявки брендов с несколькими точками
@@ -168,11 +169,12 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
         children: [
           Row(
             children: [
-              _squareButton(
-                icon: Icons.arrow_back_rounded,
-                tooltip: 'Назад',
-                onTap: () => Navigator.maybePop(context),
-              ),
+              if (Navigator.canPop(context))
+                _squareButton(
+                  icon: Icons.arrow_back_rounded,
+                  tooltip: 'Назад',
+                  onTap: () => Navigator.maybePop(context),
+                ),
               const Spacer(),
               _squareButton(
                 icon: Icons.refresh_rounded,
@@ -245,18 +247,16 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
 
   Widget _buildRequestCard(BuildContext context, Map<String, dynamic> data) {
     final logo = (data['logo_url'] ?? '').toString();
-    final phone = (data['phone'] ?? 'Телефон не указан').toString();
-    final category = (data['category'] ?? '').toString().trim();
+    final rawPhone = (data['phone'] ?? '').toString();
+    final phone = rawPhone.isEmpty ? 'Телефон не указан' : formatPhone(rawPhone);
+    final category = _categoryName(data['category']);
     final sub = [phone, if (category.isNotEmpty) category].join(' · ');
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       child: Material(
         color: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: _line),
-        ),
+        borderRadius: BorderRadius.circular(24),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () => _showDetails(context, data),
@@ -264,7 +264,7 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
             padding: const EdgeInsets.all(14),
             child: Row(
               children: [
-                _logoBox(logo, 52, 14),
+                _logoBox(logo, 52, 26),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
@@ -305,24 +305,17 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
 
   void _showDetails(BuildContext context, Map<String, dynamic> data) {
     final logo = (data['logo_url'] ?? '').toString();
-    final coords = _coords(data);
+    final cat = _categoryName(data['category']);
+    final login = (data['login'] ?? '').toString().trim();
+    final rawPhone = (data['phone'] ?? '').toString();
+    final phone = rawPhone.isEmpty ? '' : formatPhone(rawPhone);
+    final branch = (data['branch_name'] ?? '').toString().trim();
+    final address = (data['address'] ?? '').toString().trim();
 
-    final rows = <Widget>[
-      _detailRow(Icons.alternate_email_rounded, 'Контакт',
-          (data['login'] ?? 'Не указан').toString()),
-      if ((data['branch_name'] ?? '').toString().isNotEmpty)
-        _detailRow(Icons.place_outlined, 'Район', data['branch_name'].toString()),
-      if ((data['address'] ?? '').toString().isNotEmpty)
-        _detailRow(Icons.home_outlined, 'Адрес', data['address'].toString()),
-      _detailRow(Icons.phone_outlined, 'Телефон',
-          (data['phone'] ?? 'Не указан').toString()),
-      if (coords.isNotEmpty)
-        _detailRow(Icons.location_on_outlined, 'Координаты', coords),
-      _detailRow(Icons.access_time_rounded, 'Время работы',
-          (data['time'] ?? 'Не указано').toString()),
-      _detailRow(Icons.category_outlined, 'Категория',
-          (data['category'] ?? 'Не указана').toString()),
-    ];
+    Widget gap() => const Padding(
+      padding: EdgeInsets.symmetric(vertical: 12),
+      child: Divider(height: 1, thickness: 1.5, color: _field),
+    );
 
     showModalBottomSheet(
       context: context,
@@ -330,141 +323,185 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
       backgroundColor: Colors.transparent,
       builder: (sheetCtx) => Container(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.9,
+          maxHeight: MediaQuery.of(context).size.height * 0.92,
         ),
         decoration: const BoxDecoration(
           color: _bg,
           borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         ),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(height: 10),
-              Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                    color: _line, borderRadius: BorderRadius.circular(10)),
-              ),
-              Flexible(
-                child: ListView(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.fromLTRB(20, 24, 20, 8),
-                  children: [
-                    Center(child: _logoBox(logo, 96, 26, iconSize: 40)),
-                    const SizedBox(height: 18),
-                    Text(
-                      (data['name'] ?? 'Заявка').toString(),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                          fontSize: 24, fontWeight: FontWeight.w800, color: _ink),
-                    ),
-                    const SizedBox(height: 24),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: _line),
-                      ),
-                      child: Column(
-                        children: [
-                          for (int i = 0; i < rows.length; i++) ...[
-                            rows[i],
-                            if (i != rows.length - 1)
-                              const Divider(height: 1, color: _line),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 54,
-                        child: OutlinedButton(
-                          onPressed: () async {
-                            Navigator.pop(sheetCtx);
-                            await _reject(data);
-                          },
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: _red,
-                            side: const BorderSide(color: _line),
-                            backgroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 10),
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                  color: _line, borderRadius: BorderRadius.circular(10)),
+            ),
+            const SizedBox(height: 10),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                children: [
+                  // Заведение
+                  _block(
+                    child: Row(
+                      children: [
+                        _logoBox(logo, 60, 30, iconSize: 26),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('Заведение',
+                                  style: TextStyle(fontSize: 13, color: _muted)),
+                              const SizedBox(height: 2),
+                              Text(
+                                (data['name'] ?? 'Заявка').toString(),
+                                style: const TextStyle(
+                                  fontSize: 26,
+                                  fontWeight: FontWeight.w900,
+                                  color: _ink,
+                                  letterSpacing: -0.8,
+                                  height: 1.1,
+                                ),
+                              ),
+                              if (cat.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Text(cat,
+                                    style: const TextStyle(
+                                        fontSize: 14, color: _muted)),
+                              ],
+                            ],
                           ),
-                          child: const Text('Отклонить',
-                              style: TextStyle(
-                                  fontSize: 16, fontWeight: FontWeight.w600)),
                         ),
-                      ),
+                      ],
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: SizedBox(
-                        height: 54,
-                        child: ElevatedButton(
-                          onPressed: () {
-                            Navigator.pop(sheetCtx);
-                            _showCredentialsDialog(data);
-                          },
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: _accent,
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12)),
-                          ),
-                          child: const Text('Одобрить',
-                              style: TextStyle(
-                                  fontSize: 16, fontWeight: FontWeight.w600)),
-                        ),
-                      ),
+                  ),
+
+                  // Заявитель
+                  _block(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _blockTitle('Заявитель'),
+                        const SizedBox(height: 16),
+                        _labeled('Контакт', login.isEmpty ? 'Не указан' : login,
+                            warn: login.isEmpty, copy: login.isNotEmpty),
+                        gap(),
+                        _labeled('Телефон', phone.isEmpty ? 'Не указан' : phone,
+                            warn: phone.isEmpty, copy: phone.isNotEmpty),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+
+                  // Точка
+                  _block(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _blockTitle('Точка'),
+                        const SizedBox(height: 16),
+                        _labeled('Район', branch.isEmpty ? 'Не указан' : branch,
+                            warn: branch.isEmpty),
+                        gap(),
+                        _labeled('Адрес', address.isEmpty ? 'Не указан' : address,
+                            warn: address.isEmpty),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+            Container(
+              padding: EdgeInsets.fromLTRB(
+                  16, 16, 16, MediaQuery.of(sheetCtx).padding.bottom + 12),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 56,
+                      child: ElevatedButton(
+                        onPressed: () async {
+                          Navigator.pop(sheetCtx);
+                          await _reject(data);
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _field,
+                          foregroundColor: _red,
+                          elevation: 0,
+                          shadowColor: Colors.transparent,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(18)),
+                        ),
+                        child: const Text('Отклонить',
+                            style: TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.w600)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: SizedBox(
+                      height: 56,
+                      child: ElevatedButton(
+                        onPressed: () {
+                          Navigator.pop(sheetCtx);
+                          _showCredentialsDialog(data);
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _accent,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shadowColor: Colors.transparent,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(18)),
+                        ),
+                        child: const Text('Одобрить и выдать доступ',
+                            style: TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.w600)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
-
   Widget _detailRow(IconData icon, String label, String value) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.symmetric(vertical: 14),
       child: Row(
         children: [
           Icon(icon, color: _muted, size: 20),
-          const SizedBox(width: 14),
+          const SizedBox(width: 12),
+          SizedBox(
+            width: 100,
+            child: Text(label,
+                style: const TextStyle(fontSize: 14, color: _muted)),
+          ),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label, style: const TextStyle(fontSize: 12, color: _muted)),
-                const SizedBox(height: 2),
-                Text(
-                  value,
-                  style: const TextStyle(
-                      fontSize: 15, fontWeight: FontWeight.w600, color: _ink),
-                ),
-              ],
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: const TextStyle(
+                  fontSize: 15, fontWeight: FontWeight.w600, color: _ink),
             ),
           ),
         ],
       ),
     );
   }
-
   // ---------- ДИАЛОГИ ----------
   InputDecoration _fieldDecoration(String label, {String? helper, Widget? suffix}) {
     OutlineInputBorder border(Color c, [double w = 1]) => OutlineInputBorder(
@@ -681,37 +718,124 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
 
   void _showAccessIssued(String login, String pass) {
     if (!mounted) return;
+
+    final all = 'Логин: $login\nПароль: $pass';
+
     showDialog(
       context: context,
-      builder: (dctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-        title: const Text('Доступ выдан',
-            style: TextStyle(fontWeight: FontWeight.w800, color: _ink)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Передайте данные заведению. Пароль больше не покажется.',
-                style: TextStyle(color: _muted)),
-            const SizedBox(height: 16),
-            _copyRow('Логин', login),
-            const SizedBox(height: 10),
-            _copyRow('Пароль', pass),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dctx),
-            child: const Text('Готово',
-                style: TextStyle(color: _ink, fontWeight: FontWeight.w700)),
+      barrierDismissible: false,
+      builder: (dctx) => Dialog(
+        backgroundColor: _bg,
+        surfaceTintColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                  children: [
+                    _block(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Доступ выдан',
+                              style: TextStyle(
+                                fontSize: 26,
+                                fontWeight: FontWeight.w900,
+                                color: _ink,
+                                letterSpacing: -0.8,
+                                height: 1.1,
+                              )),
+                          const SizedBox(height: 6),
+                          const Text(
+                            'Передайте данные заведению. Пароль больше не покажется.',
+                            style: TextStyle(
+                                fontSize: 14, color: _muted, height: 1.35),
+                          ),
+                        ],
+                      ),
+                    ),
+                    _block(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _blockTitle('Вход'),
+                          const SizedBox(height: 16),
+                          _labeled('Логин', login, copy: true),
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 12),
+                            child: Divider(
+                                height: 1, thickness: 1.5, color: _field),
+                          ),
+                          _labeled('Пароль', pass, copy: true),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 56,
+                        child: ElevatedButton(
+                          onPressed: () => _copy(all),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _field,
+                            foregroundColor: _ink,
+                            elevation: 0,
+                            shadowColor: Colors.transparent,
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(18)),
+                          ),
+                          child: const Text('Скопировать всё',
+                              style: TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.w600)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: SizedBox(
+                        height: 56,
+                        child: ElevatedButton(
+                          onPressed: () => Navigator.pop(dctx),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _accent,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shadowColor: Colors.transparent,
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(18)),
+                          ),
+                          child: const Text('Готово',
+                              style: TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.w600)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
-
   Widget _copyRow(String label, String value) {
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
@@ -806,11 +930,10 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
 
   Widget _chip(String text, {IconData? icon}) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: _bg,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: _line),
+        color: _field,
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -821,12 +944,11 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
           ],
           Text(text,
               style: const TextStyle(
-                  fontSize: 12, fontWeight: FontWeight.w600, color: _ink)),
+                  fontSize: 13, fontWeight: FontWeight.w600, color: _ink)),
         ],
       ),
     );
   }
-
   // Строка «значок + текст», по желанию с кнопкой копирования
   Widget _infoRow(IconData icon, String text,
       {bool copy = false, bool warn = false}) {
@@ -859,7 +981,198 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
       ),
     );
   }
+  /// Белый скруглённый блок на сером фоне.
+  Widget _block({required Widget child}) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(26),
+      ),
+      child: child,
+    );
+  }
 
+  Widget _blockTitle(String text) {
+    return Text(
+      text,
+      style: const TextStyle(
+        fontSize: 22,
+        fontWeight: FontWeight.w900,
+        color: _ink,
+        letterSpacing: -0.5,
+        height: 1.1,
+      ),
+    );
+  }
+  /// Телефон с кнопкой копирования, без рамок и плашек.
+  Widget _phoneLine(String phone) {
+    final empty = phone.isEmpty;
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            empty ? 'Телефон не указан' : phone,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: empty ? _red : _ink,
+            ),
+          ),
+        ),
+        if (!empty)
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => _copy(phone),
+            child: const Padding(
+              padding: EdgeInsets.all(6),
+              child: Icon(Icons.copy_rounded, size: 19, color: _muted),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Подпись мелким серым, под ней значение. По желанию кнопка копирования.
+  /// Строка: подпись слева, значение справа. По желанию кнопка копирования.
+  Widget _labeled(String label, String value,
+      {bool warn = false, bool copy = false}) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        SizedBox(
+          width: 90,
+          child: Text(label,
+              style: const TextStyle(fontSize: 14, color: _muted)),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: warn ? _red : _ink,
+              height: 1.25,
+            ),
+          ),
+        ),
+        if (copy)
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => _copy(value),
+            child: const Padding(
+              padding: EdgeInsets.fromLTRB(10, 6, 0, 6),
+              child: Icon(Icons.copy_rounded, size: 19, color: _muted),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Одна точка: номер, район, адрес, телефон.
+  Widget _pointItem(int number, Map<String, dynamic> b) {
+    final branch = (b['branch_name'] ?? '').toString().trim();
+    final address = (b['address'] ?? '').toString().trim();
+    final phone = formatPhone((b['phone'] ?? '').toString());
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Точка $number',
+          style: const TextStyle(
+              fontSize: 13, fontWeight: FontWeight.w700, color: _muted),
+        ),
+        const SizedBox(height: 12),
+        _labeled('Район', branch.isEmpty ? 'Не указан' : branch,
+            warn: branch.isEmpty),
+        const SizedBox(height: 12),
+        _labeled('Адрес', address.isEmpty ? 'Не указан' : address,
+            warn: address.isEmpty),
+        const SizedBox(height: 12),
+        _labeled('Телефон', phone.isEmpty ? 'Не указан' : phone,
+            warn: phone.isEmpty, copy: phone.isNotEmpty),
+      ],
+    );
+  }
+
+
+  /// Серая группа строк с белыми разделителями.
+  Widget _group(List<Widget> rows) {
+    final children = <Widget>[];
+    for (int i = 0; i < rows.length; i++) {
+      children.add(rows[i]);
+      if (i != rows.length - 1) {
+        children.add(
+            const Divider(height: 1, thickness: 1.5, color: Colors.white));
+      }
+    }
+    return Container(
+      decoration: BoxDecoration(
+        color: _field,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(children: children),
+    );
+  }
+
+  /// Строка группы: иконка в белом кружке, подпись, значение, по желанию копирование.
+  Widget _row(IconData icon, String label, String value,
+      {bool copy = false, bool warn = false}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, size: 20, color: warn ? _red : _ink),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label,
+                    style: const TextStyle(fontSize: 12, color: _muted)),
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: warn ? _red : _ink,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (copy)
+            InkWell(
+              customBorder: const CircleBorder(),
+              onTap: () => _copy(value),
+              child: Container(
+                width: 36,
+                height: 36,
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.copy_rounded, size: 17, color: _muted),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
   Widget _buildBrandCard(BuildContext context, Map<String, dynamic> data) {
     final logo = (data['logo_url'] ?? '').toString();
     final branches = _branchesOf(data);
@@ -870,10 +1183,7 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
       margin: const EdgeInsets.only(bottom: 10),
       child: Material(
         color: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: _line),
-        ),
+        borderRadius: BorderRadius.circular(24),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () => _showBrandDetails(context, data),
@@ -899,14 +1209,15 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 13, color: _muted)),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final b in branches)
-                            _chip(_branchTitle(b), icon: Icons.place_outlined),
-                        ],
+                      const SizedBox(height: 3),
+                      Text(
+                        branches.map(_branchTitle).join(', '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: _ink),
                       ),
                     ],
                   ),
@@ -920,61 +1231,6 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
     );
   }
 
-  Widget _branchInfoCard(int number, Map<String, dynamic> b) {
-    final coords = _coords(b);
-    final address = (b['address'] ?? '').toString();
-    final phone = (b['phone'] ?? '').toString();
-    final time = (b['time'] ?? '').toString();
-
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: _line),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 26,
-                height: 26,
-                alignment: Alignment.center,
-                decoration: const BoxDecoration(color: _ink, shape: BoxShape.circle),
-                child: Text('$number',
-                    style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white)),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(_branchTitle(b),
-                    style: const TextStyle(
-                        fontSize: 17, fontWeight: FontWeight.w800, color: _ink)),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          _infoRow(Icons.home_outlined, address.isEmpty ? 'Адрес не указан' : address,
-              warn: address.isEmpty),
-          _infoRow(Icons.phone_outlined, phone.isEmpty ? 'Телефон не указан' : phone,
-              copy: phone.isNotEmpty, warn: phone.isEmpty),
-          if (time.isNotEmpty) _infoRow(Icons.access_time_rounded, time),
-          if (coords.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 8, left: 28),
-              child: Text(coords,
-                  style: const TextStyle(fontSize: 12, color: _muted)),
-            ),
-        ],
-      ),
-    );
-  }
 
   void _showBrandDetails(BuildContext context, Map<String, dynamic> data) {
     final logo = (data['logo_url'] ?? '').toString();
@@ -982,6 +1238,7 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
     final cat = _categoryName(data['category']);
     final ownerName = (data['owner_name'] ?? '').toString();
     final ownerPhone = (data['owner_phone'] ?? '').toString();
+    final sub = [if (cat.isNotEmpty) cat, _pointsWord(branches.length)].join(' · ');
 
     showModalBottomSheet(
       context: context,
@@ -989,154 +1246,168 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
       backgroundColor: Colors.transparent,
       builder: (sheetCtx) => Container(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.9,
+          maxHeight: MediaQuery.of(context).size.height * 0.92,
         ),
         decoration: const BoxDecoration(
           color: _bg,
           borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         ),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(height: 10),
-              Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                    color: _line, borderRadius: BorderRadius.circular(10)),
-              ),
-              Flexible(
-                child: ListView(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
-                  children: [
-                    Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 10),
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                  color: _line, borderRadius: BorderRadius.circular(10)),
+            ),
+            const SizedBox(height: 10),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                children: [
+                  // Заведение
+                  _block(
+                    child: Row(
                       children: [
-                        _logoBox(logo, 64, 18, iconSize: 28),
+                        _logoBox(logo, 60, 30, iconSize: 26),
                         const SizedBox(width: 14),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
+                              const Text('Заведение',
+                                  style: TextStyle(
+                                      fontSize: 13, color: _muted)),
+                              const SizedBox(height: 2),
                               Text(
                                 (data['name'] ?? 'Заявка').toString(),
                                 style: const TextStyle(
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.w800,
-                                    color: _ink),
+                                  fontSize: 26,
+                                  fontWeight: FontWeight.w900,
+                                  color: _ink,
+                                  letterSpacing: -0.8,
+                                  height: 1.1,
+                                ),
                               ),
-                              const SizedBox(height: 8),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 6,
-                                children: [
-                                  if (cat.isNotEmpty)
-                                    _chip(cat, icon: Icons.category_outlined),
-                                  _chip(_pointsWord(branches.length),
-                                      icon: Icons.place_outlined),
-                                ],
-                              ),
+                              const SizedBox(height: 4),
+                              Text(sub,
+                                  style: const TextStyle(
+                                      fontSize: 14, color: _muted)),
                             ],
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 18),
-                    if (ownerName.isNotEmpty || ownerPhone.isNotEmpty)
-                      Container(
-                        width: double.infinity,
-                        margin: const EdgeInsets.only(bottom: 18),
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(color: _line),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('Заявитель',
-                                style: TextStyle(fontSize: 12, color: _muted)),
-                            if (ownerName.isNotEmpty)
-                              _infoRow(Icons.person_outline_rounded, ownerName),
-                            if (ownerPhone.isNotEmpty)
-                              _infoRow(Icons.phone_outlined, ownerPhone, copy: true),
-                          ],
-                        ),
-                      ),
-                    const Padding(
-                      padding: EdgeInsets.only(left: 2, bottom: 10),
-                      child: Text('Точки',
-                          style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w800,
-                              color: _ink)),
+                  ),
+
+
+                  // Точки: район, адрес, телефон
+                  _block(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _blockTitle('Точки'),
+                        const SizedBox(height: 16),
+                        for (int i = 0; i < branches.length; i++) ...[
+                          if (i > 0)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 14),
+                              child: Divider(
+                                  height: 1, thickness: 1.5, color: _field),
+                            ),
+                          _pointItem(i + 1, branches[i]),
+                        ],
+                      ],
                     ),
-                    for (int i = 0; i < branches.length; i++)
-                      _branchInfoCard(i + 1, branches[i]),
-                  ],
-                ),
+                  ),
+
+                  // Заявитель
+                  if (ownerName.isNotEmpty || ownerPhone.isNotEmpty)
+                    _block(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _blockTitle('Заявитель'),
+                          const SizedBox(height: 14),
+                          if (ownerName.isNotEmpty)
+                            _labeled('Имя', ownerName),
+                          if (ownerName.isNotEmpty && ownerPhone.isNotEmpty)
+                            const SizedBox(height: 12),
+                          if (ownerPhone.isNotEmpty)
+                            _labeled('Телефон', formatPhone(ownerPhone),
+                                copy: true),
+                        ],
+                      ),
+                    ),
+                ],
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 54,
-                        child: OutlinedButton(
-                          onPressed: () async {
-                            Navigator.pop(sheetCtx);
-                            await _rejectBrand(data);
-                          },
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: _red,
-                            side: const BorderSide(color: _line),
-                            backgroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12)),
-                          ),
-                          child: const Text('Отклонить',
-                              style: TextStyle(
-                                  fontSize: 16, fontWeight: FontWeight.w600)),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      flex: 2,
-                      child: SizedBox(
-                        height: 54,
-                        child: ElevatedButton(
-                          onPressed: () {
-                            Navigator.pop(sheetCtx);
-                            _showBrandCredentialsDialog(data);
-                          },
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: _accent,
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12)),
-                          ),
-                          child: const Text('Одобрить и выдать доступ',
-                              style: TextStyle(
-                                  fontSize: 16, fontWeight: FontWeight.w600)),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+            ),
+            Container(
+              padding: EdgeInsets.fromLTRB(
+                  16, 16, 16, MediaQuery.of(sheetCtx).padding.bottom + 12),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
               ),
-            ],
-          ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 56,
+                      child: ElevatedButton(
+                        onPressed: () async {
+                          Navigator.pop(sheetCtx);
+                          await _rejectBrand(data);
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _field,
+                          foregroundColor: _red,
+                          elevation: 0,
+                          shadowColor: Colors.transparent,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(18)),
+                        ),
+                        child: const Text('Отклонить',
+                            style: TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.w600)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: SizedBox(
+                      height: 56,
+                      child: ElevatedButton(
+                        onPressed: () {
+                          Navigator.pop(sheetCtx);
+                          _showBrandCredentialsDialog(data);
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _accent,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shadowColor: Colors.transparent,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(18)),
+                        ),
+                        child: const Text('Одобрить и выдать доступ',
+                            style: TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.w600)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
-
   Future<void> _rejectBrand(Map<String, dynamic> data) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -1212,7 +1483,6 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
               setDialog(() => formError = 'Пароль владельца: минимум 8 символов');
               return;
             }
-            final seen = <String>{oLogin.toLowerCase()};
             final accounts = <Map<String, dynamic>>[];
             for (final b in branches) {
               final l = bLogin[b['id']]!.text.trim();
@@ -1223,12 +1493,8 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
                 return;
               }
               if (p.length < 8) {
-                setDialog(() =>
-                formError = 'Пароль точки «${_branchTitle(b)}»: минимум 8 символов');
-                return;
-              }
-              if (!seen.add(l.toLowerCase())) {
-                setDialog(() => formError = 'Логины не должны повторяться');
+                setDialog(() => formError =
+                'Пароль точки «${_branchTitle(b)}»: минимум 8 символов');
                 return;
               }
               accounts.add({'id': b['id'], 'login': l, 'password': p});
@@ -1260,110 +1526,217 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
             _load(spinner: false);
           }
 
-          Widget field(TextEditingController c, String label,
+          // Поле внутри серой группы: без рамок, подпись внутри
+          Widget input(TextEditingController c, String label,
               {bool autofocus = false}) =>
               Padding(
-                padding: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: TextField(
                   controller: c,
                   enabled: !saving,
                   autofocus: autofocus,
                   autocorrect: false,
                   enableSuggestions: false,
+                  cursorColor: _ink,
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w500, color: _ink),
                   onChanged: (_) {
                     if (formError != null) setDialog(() => formError = null);
                   },
-                  decoration: _fieldDecoration(label),
+                  decoration: InputDecoration(
+                    labelText: label,
+                    labelStyle: const TextStyle(fontSize: 14, color: _muted),
+                    floatingLabelStyle:
+                    const TextStyle(fontSize: 14, color: _muted),
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    disabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
                 ),
               );
 
-          Widget section(String t) => Padding(
-            padding: const EdgeInsets.only(top: 10, bottom: 8),
-            child: Text(t,
-                style: const TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.w800, color: _ink)),
-          );
-
-          return AlertDialog(
-            backgroundColor: Colors.white,
-            surfaceTintColor: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-            title: const Text('Выдача доступа',
-                style: TextStyle(fontWeight: FontWeight.w800, color: _ink)),
-            content: SingleChildScrollView(
+          // Блок: заголовок, пояснение и две строки (логин, пароль)
+          Widget access(String title, String? sub, TextEditingController login,
+              TextEditingController pass,
+              {bool autofocus = false}) {
+            return _block(
               child: Column(
-                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  section('Владелец (видит все точки)'),
-                  field(ownerLogin, 'Логин владельца', autofocus: true),
-                  field(ownerPass, 'Пароль владельца'),
-                  for (final b in branches) ...[
-                    section('Точка: ${_branchTitle(b)}'),
-                    field(bLogin[b['id']]!, 'Логин точки'),
-                    field(bPass[b['id']]!, 'Пароль точки'),
+                  _blockTitle(title),
+                  if (sub != null) ...[
+                    const SizedBox(height: 4),
+                    Text(sub,
+                        style: const TextStyle(fontSize: 13, color: _muted)),
                   ],
-                  TextButton.icon(
-                    onPressed: saving
-                        ? null
-                        : () => setDialog(() {
-                      ownerPass.text = _randomPassword();
-                      for (final b in branches) {
-                        bPass[b['id']]!.text = _randomPassword();
-                      }
-                    }),
-                    icon: const Icon(Icons.autorenew_rounded, size: 18, color: _ink),
-                    label: const Text('Сгенерировать все пароли',
-                        style: TextStyle(color: _ink, fontWeight: FontWeight.w600)),
-                  ),
-                  AnimatedSize(
-                    duration: const Duration(milliseconds: 180),
-                    child: formError == null
-                        ? const SizedBox(width: double.infinity)
-                        : Padding(
-                      padding: const EdgeInsets.only(top: 8, left: 2),
-                      child: Text(
-                        formError!,
-                        style: const TextStyle(
-                            fontSize: 13, color: _red, height: 1.3),
-                      ),
+                  const SizedBox(height: 14),
+                  _group([
+                    input(login, 'Логин', autofocus: autofocus),
+                    input(pass, 'Пароль'),
+                  ]),
+                ],
+              ),
+            );
+          }
+
+          return Dialog(
+            backgroundColor: _bg,
+            surfaceTintColor: Colors.transparent,
+            insetPadding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+            clipBehavior: Clip.antiAlias,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: ListView(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                      children: [
+                        _block(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('Выдача доступа',
+                                  style: TextStyle(
+                                    fontSize: 26,
+                                    fontWeight: FontWeight.w900,
+                                    color: _ink,
+                                    letterSpacing: -0.8,
+                                    height: 1.1,
+                                  )),
+                              const SizedBox(height: 4),
+                              Text((data['name'] ?? '').toString(),
+                                  style: const TextStyle(
+                                      fontSize: 14, color: _muted)),
+                              const SizedBox(height: 8),
+                              TextButton.icon(
+                                style: TextButton.styleFrom(
+                                    padding: EdgeInsets.zero,
+                                    minimumSize: const Size(0, 36)),
+                                onPressed: saving
+                                    ? null
+                                    : () => setDialog(() {
+                                  ownerPass.text = _randomPassword();
+                                  for (final b in branches) {
+                                    bPass[b['id']]!.text =
+                                        _randomPassword();
+                                  }
+                                }),
+                                icon: const Icon(Icons.autorenew_rounded,
+                                    size: 18, color: _ink),
+                                label: const Text('Сгенерировать все пароли',
+                                    style: TextStyle(
+                                        color: _ink,
+                                        fontWeight: FontWeight.w600)),
+                              ),
+                            ],
+                          ),
+                        ),
+                        access('Владелец', 'Видит все точки', ownerLogin,
+                            ownerPass,
+                            autofocus: true),
+                        for (final b in branches)
+                          access('Точка: ${_branchTitle(b)}', null,
+                              bLogin[b['id']]!, bPass[b['id']]!),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Логины не должны совпадать между собой и с уже существующими. '
-                        'После сохранения пароли не показываются, передайте их заранее.',
-                    style: TextStyle(fontSize: 12, color: _muted, height: 1.3),
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      borderRadius:
+                      BorderRadius.vertical(top: Radius.circular(28)),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        AnimatedSize(
+                          duration: const Duration(milliseconds: 180),
+                          child: formError == null
+                              ? const SizedBox(width: double.infinity)
+                              : Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Text(
+                              formError!,
+                              style: const TextStyle(
+                                  fontSize: 13, color: _red, height: 1.3),
+                            ),
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: SizedBox(
+                                height: 56,
+                                child: ElevatedButton(
+                                  onPressed:
+                                  saving ? null : () => Navigator.pop(dctx),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: _field,
+                                    foregroundColor: _ink,
+                                    disabledBackgroundColor: _field,
+                                    elevation: 0,
+                                    shadowColor: Colors.transparent,
+                                    shape: RoundedRectangleBorder(
+                                        borderRadius:
+                                        BorderRadius.circular(18)),
+                                  ),
+                                  child: const Text('Отмена',
+                                      style: TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w600)),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              flex: 2,
+                              child: SizedBox(
+                                height: 56,
+                                child: ElevatedButton(
+                                  onPressed: saving ? null : submit,
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: _accent,
+                                    disabledBackgroundColor:
+                                    _accent.withAlpha(130),
+                                    foregroundColor: Colors.white,
+                                    elevation: 0,
+                                    shadowColor: Colors.transparent,
+                                    shape: RoundedRectangleBorder(
+                                        borderRadius:
+                                        BorderRadius.circular(18)),
+                                  ),
+                                  child: saving
+                                      ? const SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                        color: Colors.white,
+                                        strokeWidth: 2.5),
+                                  )
+                                      : const Text('Сохранить',
+                                      style: TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w600)),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
             ),
-            actions: [
-              TextButton(
-                onPressed: saving ? null : () => Navigator.pop(dctx),
-                child: const Text('Отмена',
-                    style: TextStyle(color: _muted, fontWeight: FontWeight.w600)),
-              ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _accent,
-                  disabledBackgroundColor: _accent.withAlpha(130),
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                onPressed: saving ? null : submit,
-                child: saving
-                    ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                )
-                    : const Text('Сохранить',
-                    style: TextStyle(fontWeight: FontWeight.w700)),
-              ),
-            ],
           );
         },
       ),
@@ -1386,55 +1759,125 @@ class _AdminRequestsScreenState extends State<AdminRequestsScreen> {
       all.writeln('Пароль: ${a['password']}');
     }
 
-    Widget block(String title, String login, String pass) => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 14, bottom: 8),
-          child: Text(title,
-              style: const TextStyle(
-                  fontSize: 14, fontWeight: FontWeight.w800, color: _ink)),
+    // Блок с логином и паролем
+    Widget access(String title, String login, String pass) {
+      return _block(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _blockTitle(title),
+            const SizedBox(height: 16),
+            _labeled('Логин', login, copy: true),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Divider(height: 1, thickness: 1.5, color: _field),
+            ),
+            _labeled('Пароль', pass, copy: true),
+          ],
         ),
-        _copyRow('Логин', login),
-        const SizedBox(height: 8),
-        _copyRow('Пароль', pass),
-      ],
-    );
+      );
+    }
 
     showDialog(
       context: context,
-      builder: (dctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-        title: const Text('Доступ выдан',
-            style: TextStyle(fontWeight: FontWeight.w800, color: _ink)),
-        content: SingleChildScrollView(
+      barrierDismissible: false,
+      builder: (dctx) => Dialog(
+        backgroundColor: _bg,
+        surfaceTintColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Передайте данные. Пароли больше не покажутся.',
-                  style: TextStyle(color: _muted)),
-              block('Владелец', ownerLogin, ownerPass),
-              for (final a in accounts)
-                block('Точка: ${titles[a['id']] ?? ''}', a['login'].toString(),
-                    a['password'].toString()),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                  children: [
+                    _block(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Доступ выдан',
+                              style: TextStyle(
+                                fontSize: 26,
+                                fontWeight: FontWeight.w900,
+                                color: _ink,
+                                letterSpacing: -0.8,
+                                height: 1.1,
+                              )),
+                          const SizedBox(height: 6),
+                          const Text(
+                            'Передайте данные заведению. Пароли больше не покажутся.',
+                            style: TextStyle(
+                                fontSize: 14, color: _muted, height: 1.35),
+                          ),
+                        ],
+                      ),
+                    ),
+                    access('Владелец', ownerLogin, ownerPass),
+                    for (final a in accounts)
+                      access('Точка: ${titles[a['id']] ?? ''}',
+                          a['login'].toString(), a['password'].toString()),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 56,
+                        child: ElevatedButton(
+                          onPressed: () => _copy(all.toString()),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _field,
+                            foregroundColor: _ink,
+                            elevation: 0,
+                            shadowColor: Colors.transparent,
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(18)),
+                          ),
+                          child: const Text('Скопировать всё',
+                              style: TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.w600)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: SizedBox(
+                        height: 56,
+                        child: ElevatedButton(
+                          onPressed: () => Navigator.pop(dctx),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _accent,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shadowColor: Colors.transparent,
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(18)),
+                          ),
+                          child: const Text('Готово',
+                              style: TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.w600)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => _copy(all.toString()),
-            child: const Text('Скопировать всё',
-                style: TextStyle(color: _muted, fontWeight: FontWeight.w600)),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dctx),
-            child: const Text('Готово',
-                style: TextStyle(color: _ink, fontWeight: FontWeight.w700)),
-          ),
-        ],
       ),
     );
   }

@@ -35,6 +35,10 @@ class _AdminStatisticsScreenState extends State<AdminStatisticsScreen> {
 
   static const String kIndividual = 'Индивидуальная доставка';
 
+  // широкий режим (веб/десктоп) включается по ширине области контента
+  bool _wide = false;
+  double get _hPad => _wide ? 32 : 20;
+
   @override
   void initState() {
     super.initState();
@@ -186,16 +190,21 @@ class _AdminStatisticsScreenState extends State<AdminStatisticsScreen> {
     return Scaffold(
       backgroundColor: _bg,
       body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
-            child: Column(
-              children: [
-                _buildHeader(),
-                Expanded(child: _buildBody()),
-              ],
-            ),
-          ),
+        child: LayoutBuilder(
+          builder: (context, c) {
+            _wide = c.maxWidth >= 760;
+            return Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: _wide ? 1600 : 760),
+                child: Column(
+                  children: [
+                    _buildHeader(),
+                    Expanded(child: _buildBody()),
+                  ],
+                ),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -225,17 +234,18 @@ class _AdminStatisticsScreenState extends State<AdminStatisticsScreen> {
         ? 'Финансы и заказы'
         : 'Всего заказов: $totalOrders';
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+      padding: EdgeInsets.fromLTRB(_hPad, 16, _hPad, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              _squareButton(
-                icon: Icons.arrow_back_rounded,
-                tooltip: 'Назад',
-                onTap: () => Navigator.maybePop(context),
-              ),
+              if (Navigator.canPop(context))
+                _squareButton(
+                  icon: Icons.arrow_back_rounded,
+                  tooltip: 'Назад',
+                  onTap: () => Navigator.maybePop(context),
+                ),
               const Spacer(),
               _squareButton(
                 icon: Icons.refresh_rounded,
@@ -299,6 +309,8 @@ class _AdminStatisticsScreenState extends State<AdminStatisticsScreen> {
         : (sorted.first.value['prodSum'] + sorted.first.value['delivSum'])
     as double;
 
+    if (_wide) return _buildWideBody(sorted, maxTotal);
+
     return RefreshIndicator(
       color: _ink,
       onRefresh: _calculateStats,
@@ -336,6 +348,356 @@ class _AdminStatisticsScreenState extends State<AdminStatisticsScreen> {
             ),
           ...sorted.map((e) => _buildRestaurantCard(e.key, e.value, maxTotal)),
         ],
+      ),
+    );
+  }
+
+  // ---------- ШИРОКАЯ ВЕРСИЯ (веб / десктоп) ----------
+  Widget _kpi(String label, String value, String sub) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: _cardDecoration,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 14, color: _muted)),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: const TextStyle(
+                  fontSize: 30,
+                  fontWeight: FontWeight.w800,
+                  color: _ink,
+                  height: 1.1),
+            ),
+          ),
+          Text(sub,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12.5, color: _muted)),
+        ],
+      ),
+    );
+  }
+
+  Widget _section(String title, Widget child) {
+    return Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title,
+              style: const TextStyle(
+                  fontSize: 14, fontWeight: FontWeight.w700, color: _ink)),
+          const SizedBox(height: 16),
+          child,
+        ],
+      ),
+    );
+  }
+
+  Widget _structureContent() {
+    final prod = totalProductsSum;
+    final deliv = totalDeliverySum;
+    final sum = prod + deliv;
+    final prodFlex = sum == 0 ? 1 : (prod / sum * 1000).round().clamp(1, 999);
+    final delivFlex = sum == 0 ? 1 : (deliv / sum * 1000).round().clamp(1, 999);
+
+    return Column(
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: SizedBox(
+            height: 8,
+            child: sum == 0
+                ? Container(color: _bg)
+                : Row(
+              children: [
+                Expanded(flex: prodFlex, child: Container(color: _ink)),
+                const SizedBox(width: 2),
+                Expanded(flex: delivFlex, child: Container(color: _accent)),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        _legendRow('За товары', prod, _ink,
+            pct: sum == 0 ? null : '${(prod / sum * 100).round()}%'),
+        const SizedBox(height: 10),
+        _legendRow('Доход от доставки', deliv, _accent,
+            pct: sum == 0 ? null : '${(deliv / sum * 100).round()}%'),
+      ],
+    );
+  }
+
+  Widget _deliveryContent() {
+    final total = totalDeliverySum;
+
+    Widget line(String title, Map<String, dynamic> v) {
+      final double sum = v['sum'];
+      final double share = total == 0 ? 0 : (sum / total).clamp(0.0, 1.0);
+      return Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(title,
+                    style: const TextStyle(fontSize: 14, color: _muted)),
+              ),
+              Text('${v['count']} зак.',
+                  style: const TextStyle(fontSize: 12.5, color: _muted)),
+              const SizedBox(width: 14),
+              Text('${_fmt(sum)} Руб',
+                  style: const TextStyle(
+                      fontSize: 15, fontWeight: FontWeight.w700, color: _ink)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: share,
+              minHeight: 4,
+              backgroundColor: _bg,
+              valueColor: const AlwaysStoppedAnimation(_accent),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      children: [
+        line('Из заведений', typeStats['Из заведений']!),
+        const SizedBox(height: 16),
+        line('Индивидуальные', typeStats['Индивидуальные']!),
+      ],
+    );
+  }
+
+  Widget _buildWideBody(
+      List<MapEntry<String, Map<String, dynamic>>> sorted, double maxTotal) {
+    return RefreshIndicator(
+      color: _ink,
+      onRefresh: _calculateStats,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(_hPad, 4, _hPad, 40),
+        children: [
+          // три карточки одинаковой ширины
+          SizedBox(
+            height: 120,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                    child: _kpi('Оборот', '${_fmt(totalSum)} Руб',
+                        'Товары и доставка')),
+                const SizedBox(width: 12),
+                Expanded(
+                    child: _kpi('Заказы', '$totalOrders', 'Без отменённых')),
+                const SizedBox(width: 12),
+                Expanded(
+                    child: _kpi('Отменено', '$cancelledOrders',
+                        'В оборот не входят')),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          // одна карточка: разделитель стоит ровно между 2-й и 3-й карточками выше
+          LayoutBuilder(builder: (context, c) {
+            final leftW = (c.maxWidth * 2 + 6) / 3;
+            return Container(
+              height: 164,
+              decoration: _cardDecoration,
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: leftW - 0.5,
+                    child: _section('Структура оборота', _structureContent()),
+                  ),
+                  Container(
+                    width: 1,
+                    margin: const EdgeInsets.symmetric(vertical: 16),
+                    color: _line,
+                  ),
+                  Expanded(
+                    child: _section('Доставка по типам', _deliveryContent()),
+                  ),
+                ],
+              ),
+            );
+          }),
+          const SizedBox(height: 28),
+          _sectionTitle('По заведениям'),
+          const SizedBox(height: 10),
+          _buildRestaurantTable(sorted),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRestaurantTable(List<MapEntry<String, Map<String, dynamic>>> sorted) {
+    if (sorted.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(40),
+        decoration: _cardDecoration,
+        child: const Center(
+          child: Text('Данных пока нет',
+              style: TextStyle(color: _muted, fontSize: 15)),
+        ),
+      );
+    }
+
+    return LayoutBuilder(builder: (context, c) {
+      // на узкой таблице статусы уходят под название
+      final statusCol = c.maxWidth >= 900;
+
+      Widget head(String t, {bool right = false}) => Text(
+        t,
+        textAlign: right ? TextAlign.right : TextAlign.left,
+        style: const TextStyle(
+            fontSize: 12, fontWeight: FontWeight.w700, color: _muted),
+      );
+
+      return Container(
+        decoration: _cardDecoration,
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              child: Row(
+                children: [
+                  Expanded(flex: 3, child: head('Заведение')),
+                  SizedBox(width: 80, child: head('Заказов', right: true)),
+                  SizedBox(width: 120, child: head('Товары', right: true)),
+                  SizedBox(width: 120, child: head('Доставка', right: true)),
+                  SizedBox(width: 130, child: head('Итого', right: true)),
+                  if (statusCol) ...[
+                    const SizedBox(width: 40),
+                    Expanded(flex: 3, child: head('Статусы')),
+                  ],
+                ],
+              ),
+            ),
+            for (final e in sorted) ...[
+              const Divider(height: 1, color: _line),
+              _tableRow(e.key, e.value, statusCol),
+            ],
+          ],
+        ),
+      );
+    });
+  }
+
+  Widget _tableRow(String name, Map<String, dynamic> data, bool statusCol) {
+    final double prod = data['prodSum'];
+    final double deliv = data['delivSum'];
+    final double total = prod + deliv;
+    final bool empty = (data['count'] as int) == 0;
+    final statuses = data['statuses'] as Map<String, int>;
+    final Color textColor = empty ? _muted : _ink;
+
+    Widget numCell(String t, double w, {bool bold = false}) => SizedBox(
+      width: w,
+      child: Text(
+        t,
+        textAlign: TextAlign.right,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: bold ? 15 : 14,
+          fontWeight: bold ? FontWeight.w800 : FontWeight.w500,
+          color: textColor,
+        ),
+      ),
+    );
+
+    // статусы текстом: «Доставлено 1 · Отменено 26», без плашек
+    Widget chips() {
+      const order = [
+        'Новый',
+        'Готовится',
+        'Готов',
+        'Замена',
+        'В пути',
+        'Доставлено',
+        'Отменено',
+      ];
+      int rank(String k) {
+        final i = order.indexOf(k);
+        return i < 0 ? order.length : i;
+      }
+
+      final list = statuses.entries.toList()
+        ..sort((x, y) => rank(x.key).compareTo(rank(y.key)));
+
+      return Text.rich(
+        TextSpan(
+          children: [
+            for (int i = 0; i < list.length; i++) ...[
+              if (i > 0)
+                const TextSpan(
+                    text: '       ', style: TextStyle(color: _muted)),
+              TextSpan(
+                  text: '${list[i].key} ',
+                  style: const TextStyle(color: _muted)),
+              TextSpan(
+                text: '${list[i].value}',
+                style: const TextStyle(
+                    color: _ink, fontWeight: FontWeight.w700),
+              ),
+            ],
+          ],
+        ),
+        style: const TextStyle(fontSize: 13.5, height: 1.4),
+      );
+    }
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 60),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        child: Row(
+          children: [
+            Expanded(
+              flex: 3,
+              child: Padding(
+                padding: const EdgeInsets.only(right: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: textColor),
+                    ),
+                    if (!statusCol && statuses.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      chips(),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            numCell('${data['count']}', 80),
+            numCell(name == kIndividual ? '—' : '${_fmt(prod)} Руб', 120),
+            numCell('${_fmt(deliv)} Руб', 120),
+            numCell('${_fmt(total)} Руб', 130, bold: true),
+            if (statusCol) ...[
+              const SizedBox(width: 40),
+              Expanded(flex: 3, child: chips()),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -405,15 +767,17 @@ class _AdminStatisticsScreenState extends State<AdminStatisticsScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          _legendRow('За товары', prod, _ink),
+          _legendRow('За товары', prod, _ink,
+              pct: sum == 0 ? null : '${(prod / sum * 100).round()}%'),
           const SizedBox(height: 10),
-          _legendRow('Доход от доставки', deliv, _accent),
+          _legendRow('Доход от доставки', deliv, _accent,
+              pct: sum == 0 ? null : '${(deliv / sum * 100).round()}%'),
         ],
       ),
     );
   }
 
-  Widget _legendRow(String label, double amount, Color dot) {
+  Widget _legendRow(String label, double amount, Color dot, {String? pct}) {
     return Row(
       children: [
         Container(
@@ -426,6 +790,12 @@ class _AdminStatisticsScreenState extends State<AdminStatisticsScreen> {
           child: Text(label,
               style: const TextStyle(fontSize: 14, color: _muted)),
         ),
+        if (pct != null)
+          Padding(
+            padding: const EdgeInsets.only(right: 14),
+            child: Text(pct,
+                style: const TextStyle(fontSize: 13, color: _muted)),
+          ),
         Text(
           '${_fmt(amount)} Руб',
           style: const TextStyle(
@@ -483,14 +853,16 @@ class _AdminStatisticsScreenState extends State<AdminStatisticsScreen> {
     );
   }
 
-  Widget _typeTile(String title, Map<String, dynamic> v) {
+  Widget _typeTile(String title, Map<String, dynamic> v, {String? caption}) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: _cardDecoration,
       child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: const TextStyle(fontSize: 13, color: _muted)),
+          Text(caption ?? title,
+              style: const TextStyle(fontSize: 13, color: _muted)),
           const SizedBox(height: 8),
           FittedBox(
             fit: BoxFit.scaleDown,

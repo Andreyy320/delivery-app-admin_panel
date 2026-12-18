@@ -22,10 +22,28 @@ class _AdminLogsScreenState extends State<AdminLogsScreen> {
 
   String filterAction = 'Все';
   String searchQuery = '';
+
+  // фильтры по колонкам: внутри колонки «или», между колонками «и»
+  final Map<String, Set<String>> colFilters = {
+    'action': <String>{},
+    'target': <String>{},
+    'admin': <String>{},
+  };
+  bool get _hasColFilters => colFilters.values.any((v) => v.isNotEmpty);
+
+  // текстовые фильтры под заголовками колонок
+  final Map<String, TextEditingController> colCtrl = {
+    'action': TextEditingController(),
+    'target': TextEditingController(),
+    'admin': TextEditingController(),
+    'time': TextEditingController(),
+  };
+  bool get _hasColQuery => colCtrl.values.any((c) => c.text.trim().isNotEmpty);
   final TextEditingController searchController = TextEditingController();
 
   List<Map<String, dynamic>> _logs = [];
   bool _loading = true;
+  Map<String, dynamic>? _selected; // запись в панели справа
   String? _error;
 
   @override
@@ -37,6 +55,9 @@ class _AdminLogsScreenState extends State<AdminLogsScreen> {
   @override
   void dispose() {
     searchController.dispose();
+    for (final c in colCtrl.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -78,16 +99,15 @@ class _AdminLogsScreenState extends State<AdminLogsScreen> {
   // Тип действия: create | delete | edit | info
   String _kind(String action) {
     final act = action.toLowerCase();
+    if (act.contains('включ') || act.contains('отключ')) return 'edit';
     if (act.contains('удал') ||
         act.contains('отклон') ||
-        act.contains('убрал') ||
-        act.contains('отключ')) {
+        act.contains('убрал')) {
       return 'delete';
     }
     if (act.contains('добав') ||
         act.contains('создал') ||
-        act.contains('одобрил') ||
-        act.contains('включ')) {
+        act.contains('одобрил')) {
       return 'create';
     }
     if (act.contains('измен') ||
@@ -151,6 +171,20 @@ class _AdminLogsScreenState extends State<AdminLogsScreen> {
   String _adminOf(Map<String, dynamic> log) =>
       (log['admin_name'] ?? log['adminName'] ?? 'Система').toString();
 
+  String _colValue(Map<String, dynamic> log, String col) {
+    switch (col) {
+      case 'action':
+        return (log['action'] ?? '').toString();
+      case 'target':
+        return (log['target'] ?? '').toString().trim();
+      case 'time':
+        final d = _dateOf(log);
+        return d == null ? '' : DateFormat('HH:mm').format(d);
+      default:
+        return _adminOf(log);
+    }
+  }
+
   static const _filterToKind = {
     'Создание': 'create',
     'Изменение': 'edit',
@@ -169,6 +203,11 @@ class _AdminLogsScreenState extends State<AdminLogsScreen> {
       final action = (log['action'] ?? '').toString();
       if (filterAction != 'Все') {
         if (_kind(action) != _filterToKind[filterAction]) return false;
+      }
+      for (final e in colCtrl.entries) {
+        final raw = e.value.text.trim().toLowerCase();
+        if (raw.isEmpty) continue;
+        if (!_colValue(log, e.key).toLowerCase().contains(raw)) return false;
       }
       if (q.isEmpty) return true;
       return action.toLowerCase().contains(q) ||
@@ -219,6 +258,9 @@ class _AdminLogsScreenState extends State<AdminLogsScreen> {
     return items;
   }
 
+  // боковые отступы: шире на большом экране
+  double get _hPad => MediaQuery.of(context).size.width >= 900 ? 32 : 20;
+
   // ---------- ЭКРАН ----------
   @override
   Widget build(BuildContext context) {
@@ -227,7 +269,7 @@ class _AdminLogsScreenState extends State<AdminLogsScreen> {
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
+            constraints: const BoxConstraints(maxWidth: 1600),
             child: Column(
               children: [
                 _buildHeader(),
@@ -268,17 +310,18 @@ class _AdminLogsScreenState extends State<AdminLogsScreen> {
     final subtitle = _loading ? 'История действий админов' : 'Событий: ${_logs.length}';
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+      padding: EdgeInsets.fromLTRB(_hPad, 16, _hPad, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              _squareButton(
-                icon: Icons.arrow_back_rounded,
-                tooltip: 'Назад',
-                onTap: () => Navigator.maybePop(context),
-              ),
+              if (Navigator.canPop(context))
+                _squareButton(
+                  icon: Icons.arrow_back_rounded,
+                  tooltip: 'Назад',
+                  onTap: () => Navigator.maybePop(context),
+                ),
               const Spacer(),
               _squareButton(
                 icon: Icons.refresh_rounded,
@@ -300,33 +343,52 @@ class _AdminLogsScreenState extends State<AdminLogsScreen> {
           const SizedBox(height: 6),
           Text(subtitle, style: const TextStyle(fontSize: 15, color: _muted)),
           const SizedBox(height: 16),
-          TextField(
-            controller: searchController,
-            style: const TextStyle(fontSize: 15, color: _ink),
-            onChanged: (v) => setState(() => searchQuery = v),
-            decoration: InputDecoration(
-              hintText: 'Действие, объект или админ',
-              hintStyle: const TextStyle(color: _muted),
-              prefixIcon: const Icon(Icons.search_rounded, color: _muted),
-              suffixIcon: searchQuery.isEmpty
-                  ? null
-                  : IconButton(
-                icon: const Icon(Icons.close_rounded, color: _muted, size: 20),
-                onPressed: () {
-                  searchController.clear();
-                  setState(() => searchQuery = '');
-                },
+          if (MediaQuery.of(context).size.width < 900)
+            TextField(
+              controller: searchController,
+              style: const TextStyle(fontSize: 15, color: _ink),
+              onChanged: (v) => setState(() => searchQuery = v),
+              decoration: InputDecoration(
+                hintText: 'Действие, объект или админ',
+                hintStyle: const TextStyle(color: _muted),
+                prefixIcon: const Icon(Icons.search_rounded, color: _muted),
+                suffixIcon: searchQuery.isEmpty
+                    ? null
+                    : IconButton(
+                  icon: const Icon(Icons.close_rounded, color: _muted, size: 20),
+                  onPressed: () {
+                    searchController.clear();
+                    setState(() => searchQuery = '');
+                  },
+                ),
+                filled: true,
+                fillColor: Colors.white,
+                contentPadding: const EdgeInsets.symmetric(vertical: 16),
+                border: _border(_line),
+                enabledBorder: _border(_line),
+                focusedBorder: _border(_ink, 1.5),
               ),
-              filled: true,
-              fillColor: Colors.white,
-              contentPadding: const EdgeInsets.symmetric(vertical: 16),
-              border: _border(_line),
-              enabledBorder: _border(_line),
-              focusedBorder: _border(_ink, 1.5),
             ),
-          ),
           const SizedBox(height: 12),
-          _buildChips(),
+          Row(
+            children: [
+              Expanded(child: _buildChips()),
+              if (_hasColQuery)
+                TextButton.icon(
+                  onPressed: () => setState(() {
+                    for (final c in colCtrl.values) {
+                      c.clear();
+                    }
+                  }),
+                  icon: const Icon(Icons.close_rounded, size: 16, color: _muted),
+                  label: const Text('Сбросить фильтры',
+                      style: TextStyle(
+                          color: _ink,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600)),
+                ),
+            ],
+          ),
         ],
       ),
     );
@@ -339,40 +401,26 @@ class _AdminLogsScreenState extends State<AdminLogsScreen> {
       child: Row(
         children: filters.map((f) {
           final isSel = filterAction == f;
-          return Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: GestureDetector(
-              onTap: () => setState(() => filterAction = f),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                decoration: BoxDecoration(
-                  color: isSel ? Colors.white : Colors.transparent,
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(
-                    color: isSel ? _ink : _line,
-                    width: isSel ? 1.5 : 1,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => setState(() => filterAction = f),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(4, 6, 20, 4),
+              child: IntrinsicWidth(
+                child: Column(
                   children: [
                     Text(
-                      f,
+                      '$f ${_count(f)}',
                       style: TextStyle(
                         fontSize: 14,
-                        fontWeight: isSel ? FontWeight.w700 : FontWeight.w500,
+                        fontWeight: FontWeight.w600,
                         color: isSel ? _ink : _muted,
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    Text(
-                      '${_count(f)}',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: isSel ? _muted : _line,
-                      ),
+                    const SizedBox(height: 5),
+                    Container(
+                      height: 2,
+                      color: isSel ? _accent : Colors.transparent,
                     ),
                   ],
                 ),
@@ -412,10 +460,12 @@ class _AdminLogsScreenState extends State<AdminLogsScreen> {
       );
     }
 
+    // таблица, если на экране достаточно места
+    final wide = MediaQuery.of(context).size.width >= 900;
     final logs = _applyFilter();
     final items = _buildItems(logs);
 
-    return RefreshIndicator(
+    final list = RefreshIndicator(
       color: _ink,
       onRefresh: () => _load(spinner: false),
       child: logs.isEmpty
@@ -433,13 +483,430 @@ class _AdminLogsScreenState extends State<AdminLogsScreen> {
       )
           : ListView.builder(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+        padding: EdgeInsets.fromLTRB(_hPad, 4, _hPad, 32),
         itemCount: items.length,
         itemBuilder: (context, index) {
           final item = items[index];
           if (item is String) return _dayHeader(item, first: index == 0);
-          return _buildLogCard(item as Map<String, dynamic>);
+          final log = item as Map<String, dynamic>;
+          return wide ? _buildLogRow(log) : _buildLogCard(log);
         },
+      ),
+    );
+
+    if (!wide) return list;
+    return Column(
+      children: [
+        _buildColumnHeader(),
+        Expanded(
+          // панель лежит поверх списка: список не сжимается и не прыгает
+          child: Stack(
+            children: [
+              Positioned.fill(child: list),
+              Positioned(
+                top: 0,
+                right: _hPad,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  transitionBuilder: (child, anim) => FadeTransition(
+                    opacity: anim,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: const Offset(0.06, 0),
+                        end: Offset.zero,
+                      ).animate(anim),
+                      child: child,
+                    ),
+                  ),
+                  child: _selected == null
+                      ? const SizedBox.shrink(key: ValueKey('none'))
+                      : KeyedSubtree(
+                    key: ValueKey(_selected.hashCode),
+                    child: _buildSidePanel(_selected!),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ---------- ФИЛЬТРЫ ПО КОЛОНКАМ ----------
+  Widget _buildColumnHeader() {
+    // подпись колонки сверху, под ней поле поиска с линией (как на экране клиентов)
+    Widget filterCell(String col, String title) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+              fontSize: 12, fontWeight: FontWeight.w700, color: _muted),
+        ),
+        const SizedBox(height: 4),
+        SizedBox(
+          height: 40,
+          child: TextField(
+            controller: colCtrl.putIfAbsent(col, () => TextEditingController()),
+            onChanged: (_) => setState(() {}),
+            autocorrect: false,
+            cursorColor: _accent,
+            style: const TextStyle(fontSize: 14, color: _ink),
+            decoration: const InputDecoration(
+              hintText: 'Поиск',
+              hintStyle: TextStyle(color: _muted, fontSize: 14),
+              suffixIcon: Icon(Icons.search_rounded, size: 18, color: _muted),
+              suffixIconConstraints:
+              BoxConstraints(minWidth: 24, minHeight: 24),
+              isDense: true,
+              contentPadding: EdgeInsets.symmetric(vertical: 10),
+              border: UnderlineInputBorder(
+                  borderSide: BorderSide(color: _line)),
+              enabledBorder: UnderlineInputBorder(
+                  borderSide: BorderSide(color: _line)),
+              focusedBorder: UnderlineInputBorder(
+                  borderSide: BorderSide(color: _accent, width: 1.5)),
+            ),
+          ),
+        ),
+      ],
+    );
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(_hPad, 4, _hPad, 2),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(width: 96, child: filterCell('time', 'Время')),
+            Expanded(flex: 3, child: filterCell('action', 'Действие')),
+            const SizedBox(width: 12),
+            Expanded(flex: 3, child: filterCell('target', 'Объект')),
+            const SizedBox(width: 12),
+            SizedBox(width: 160, child: filterCell('admin', 'Админ')),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // Выпадашка под заголовком: поиск + галочки (несколько значений = «или»)
+  Future<void> _openColumnFilter(
+      BuildContext anchorCtx, String col, String title) async {
+    final box = anchorCtx.findRenderObject() as RenderBox;
+    final origin = box.localToGlobal(Offset.zero);
+    const w = 300.0;
+    final screenW = MediaQuery.of(context).size.width;
+    final left = (origin.dx - 12).clamp(8.0, screenW - w - 8).toDouble();
+    final top = origin.dy + box.size.height + 6;
+
+    // какие значения есть и сколько раз встречаются
+    final counts = <String, int>{};
+    for (final l in _logs) {
+      final v = _colValue(l, col);
+      counts[v] = (counts[v] ?? 0) + 1;
+    }
+    final values = counts.keys.toList()
+      ..sort((a, b) {
+        final c = counts[b]!.compareTo(counts[a]!);
+        return c != 0 ? c : a.toLowerCase().compareTo(b.toLowerCase());
+      });
+
+    String q = '';
+    await showDialog<void>(
+      context: context,
+      barrierColor: Colors.transparent,
+      useSafeArea: false,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (dialogCtx, setLocal) {
+          final sel = colFilters[col]!;
+          final shown = values
+              .where((v) => q.isEmpty || v.toLowerCase().contains(q.toLowerCase()))
+              .toList();
+
+          void toggle(String v) {
+            setState(() => sel.contains(v) ? sel.remove(v) : sel.add(v));
+            setLocal(() {});
+          }
+
+          return Stack(
+            children: [
+              Positioned(
+                left: left,
+                top: top,
+                width: w,
+                child: Material(
+                  color: Colors.white,
+                  elevation: 10,
+                  shadowColor: Colors.black38,
+                  borderRadius: BorderRadius.circular(16),
+                  clipBehavior: Clip.antiAlias,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 420),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (values.length > 6)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+                            child: TextField(
+                              autofocus: true,
+                              onChanged: (v) => setLocal(() => q = v),
+                              style: const TextStyle(fontSize: 14, color: _ink),
+                              decoration: InputDecoration(
+                                hintText: 'Найти',
+                                hintStyle: const TextStyle(color: _muted),
+                                prefixIcon: const Icon(Icons.search_rounded,
+                                    color: _muted, size: 20),
+                                isDense: true,
+                                filled: true,
+                                fillColor: _bg,
+                                contentPadding:
+                                const EdgeInsets.symmetric(vertical: 10),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                  borderSide: BorderSide.none,
+                                ),
+                              ),
+                            ),
+                          ),
+                        Flexible(
+                          child: shown.isEmpty
+                              ? const Padding(
+                            padding: EdgeInsets.all(20),
+                            child: Text('Ничего не найдено',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: _muted, fontSize: 14)),
+                          )
+                              : ListView.builder(
+                            shrinkWrap: true,
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            itemCount: shown.length,
+                            itemBuilder: (_, i) {
+                              final v = shown[i];
+                              return InkWell(
+                                onTap: () => toggle(v),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 14, vertical: 4),
+                                  child: Row(
+                                    children: [
+                                      SizedBox(
+                                        width: 24,
+                                        height: 24,
+                                        child: Checkbox(
+                                          value: sel.contains(v),
+                                          onChanged: (_) => toggle(v),
+                                          activeColor: _ink,
+                                          materialTapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                          shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                              BorderRadius.circular(5)),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Text(
+                                          v.isEmpty ? '—' : v,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                              fontSize: 14, color: _ink),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text('${counts[v]}',
+                                          style: const TextStyle(
+                                              fontSize: 13, color: _muted)),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                        const Divider(height: 1, color: _line),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 4),
+                          child: Row(
+                            children: [
+                              TextButton(
+                                onPressed: sel.isEmpty
+                                    ? null
+                                    : () {
+                                  setState(sel.clear);
+                                  setLocal(() {});
+                                },
+                                child: const Text('Сбросить'),
+                              ),
+                              const Spacer(),
+                              TextButton(
+                                onPressed: () => Navigator.of(dialogCtx).pop(),
+                                child: const Text('Готово',
+                                    style: TextStyle(
+                                        color: _ink,
+                                        fontWeight: FontWeight.w700)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  // Строка таблицы для широкого экрана: фиксированные колонки, ничего не слипается
+  Widget _buildLogRow(Map<String, dynamic> log) {
+    final date = _dateOf(log);
+    final action = (log['action'] ?? 'Действие').toString();
+    final selected = identical(log, _selected);
+
+    Widget cell(String text, {bool bold = false}) => Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+          fontSize: 14,
+          fontWeight: bold ? FontWeight.w600 : FontWeight.w400,
+          color: _ink),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Material(
+        color: selected ? const Color(0xFFFFEDE0) : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => setState(() => _selected = selected ? null : log),
+          child: SizedBox(
+            height: 48,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 96,
+                    child: Text(
+                        date != null ? DateFormat('HH:mm').format(date) : '',
+                        style: const TextStyle(fontSize: 13, color: _muted)),
+                  ),
+                  Expanded(flex: 3, child: cell(action, bold: true)),
+                  const SizedBox(width: 12),
+                  Expanded(flex: 3, child: cell((log['target'] ?? '').toString())),
+                  const SizedBox(width: 12),
+                  SizedBox(width: 160, child: cell(_adminOf(log))),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSidePanel(Map<String, dynamic> log) {
+    final date = _dateOf(log);
+    final action = (log['action'] ?? 'Действие').toString();
+    final kind = _kind(action);
+    final target = (log['target'] ?? '').toString().trim();
+    final hasDetails = log['oldValue'] != null || log['newValue'] != null;
+    final id = log['id']?.toString();
+
+    return Container(
+      width: 400,
+      margin: const EdgeInsets.only(bottom: 20),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: _line),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withAlpha(28),
+            blurRadius: 28,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: _bg,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(_kindIcon(kind), color: _ink, size: 22),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 2),
+                      Text(action,
+                          style: const TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                              color: _ink)),
+                      const SizedBox(height: 2),
+                      Text(_kindLabel(kind),
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: _muted)),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Закрыть',
+                  icon: const Icon(Icons.close_rounded, color: _muted, size: 20),
+                  onPressed: () => setState(() => _selected = null),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            const Divider(height: 1, color: _line),
+            const SizedBox(height: 10),
+            _detailRow('Админ', _adminOf(log)),
+            _detailRow('Объект', target.isEmpty ? '—' : target),
+            if (date != null)
+              _detailRow('Дата', DateFormat('dd.MM.yyyy, HH:mm').format(date)),
+            if (id != null && id.isNotEmpty) _detailRow('ID', id),
+            if (hasDetails) ...[
+              const SizedBox(height: 16),
+              const Text(
+                'Что изменилось',
+                style: TextStyle(
+                    fontSize: 13, fontWeight: FontWeight.w600, color: _muted),
+              ),
+              const SizedBox(height: 8),
+              _buildComparison(
+                log['oldValue']?.toString() ?? 'нет данных',
+                log['newValue']?.toString() ?? 'нет данных',
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -456,28 +923,10 @@ class _AdminLogsScreenState extends State<AdminLogsScreen> {
   }
 
   Widget _kindPill(String kind) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: _bg,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 7,
-            height: 7,
-            decoration: BoxDecoration(color: _kindColor(kind), shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            _kindLabel(kind),
-            style: const TextStyle(
-                fontSize: 12, fontWeight: FontWeight.w600, color: _ink),
-          ),
-        ],
-      ),
+    return Text(
+      _kindLabel(kind),
+      style: TextStyle(
+          fontSize: 13, fontWeight: FontWeight.w700, color: _kindColor(kind)),
     );
   }
 
@@ -488,7 +937,7 @@ class _AdminLogsScreenState extends State<AdminLogsScreen> {
     final hasDetails = log['oldValue'] != null || log['newValue'] != null;
     final target = (log['target'] ?? '').toString().trim();
     final time = date != null ? DateFormat('HH:mm').format(date) : '';
-    final meta = [_adminOf(log), if (time.isNotEmpty) time].join(' · ');
+    final meta = [_adminOf(log), if (time.isNotEmpty) time].join(', ');
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
